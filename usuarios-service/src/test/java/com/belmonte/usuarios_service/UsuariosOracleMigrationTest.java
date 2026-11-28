@@ -26,6 +26,9 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.Future;
 
 import com.belmonte.usuarios_service.repository.PersonaRepository;
+import com.belmonte.usuarios_service.service.InvitacionService;
+import com.belmonte.usuarios_service.security.TokenUtil;
+import com.belmonte.usuarios_service.repository.RolRepository;
 import com.belmonte.usuarios_service.repository.UsuarioRepository;
 import com.belmonte.usuarios_service.repository.InvitacionRepository;
 import com.belmonte.usuarios_service.repository.RecuperacionPasswordRepository;
@@ -161,6 +164,7 @@ class UsuariosOracleMigrationTest {
             verificarComunasHttp(context, comunas.get(0));
             verifyConstraintsAndRepository(url, username, password, context);
             verificarInvitacionesYRecuperaciones(context);
+            verificarInvitacionesV12YConcurrenciaActivacion(context);
             verificarEmpresas(context);
             verificarPasajeros(context);
             verificarServicioRecuperacion(context);
@@ -259,6 +263,92 @@ class UsuariosOracleMigrationTest {
                 SELECT -1, ?, fecha_creacion, fecha_expiracion, 0 FROM recuperaciones_password WHERE token_hash = ?
                 """, "c".repeat(64), "b".repeat(64)));
     }
+    private void verificarInvitacionesV12YConcurrenciaActivacion(ConfigurableApplicationContext context) throws Exception {
+        var jdbc = context.getBean(JdbcTemplate.class);
+        var invitacionService = context.getBean(InvitacionService.class);
+        var tokenUtil = context.getBean(TokenUtil.class);
+        var rolesRepo = context.getBean(RolRepository.class);
+        var personasRepo = context.getBean(PersonaRepository.class);
+        var usuariosRepo = context.getBean(UsuarioRepository.class);
+        var invitacionesRepo = context.getBean(InvitacionRepository.class);
+        var tx = new TransactionTemplate(context.getBean(PlatformTransactionManager.class));
+        var reloj = context.getBean(RelojBaseDatos.class);
+
+        long rolId = jdbc.queryForObject("SELECT id_rol FROM roles WHERE ROWNUM = 1", Long.class);
+        long usuarioId = jdbc.queryForObject("SELECT u.id_usuario FROM usuarios u JOIN personas p ON p.id_persona = u.persona_id WHERE p.email = 'prueba@example.invalid'", Long.class);
+
+        // 1. Validation of V12: Legacy invitation with persona_id IS NULL
+        String legacyToken = tokenUtil.generarTokenSeguro();
+        String legacyHash = tokenUtil.hashTokenSHA256(legacyToken);
+        var ahora = reloj.ahora();
+
+        jdbc.update("""
+                INSERT INTO invitaciones (email_destinatario, rol_id, creado_por_usuario_id, token_hash,
+                    fecha_creacion, fecha_expiracion, usada, persona_id)
+                VALUES ('legada@example.invalid', ?, ?, ?, ?, ?, 0, NULL)
+                """, rolId, usuarioId, legacyHash, java.sql.Timestamp.from(ahora.toInstant()), java.sql.Timestamp.from(ahora.plusHours(48).toInstant()));
+
+        // Verify V12 fk_invitaciones_persona constraint prevents referencing non-existent persona
+        assertThrows(org.springframework.dao.DataIntegrityViolationException.class, () -> jdbc.update(
+                "UPDATE invitaciones SET persona_id = 999999 WHERE token_hash = ?", legacyHash));
+
+        // Verify legacy invitation without persona_id cannot be activated
+        assertThrows(ResponseStatusException.class, () -> invitacionService.activar(legacyToken, "password123"));
+
+        // 2. Concurrency of activation in Oracle temporal
+        jdbc.update("INSERT INTO paises (nombre_pais) VALUES ('Pais Invitacion Concurrente')");
+        jdbc.update("INSERT INTO tipos_documento (codigo_tipo) VALUES ('INV-CONC')");
+        long pais = jdbc.queryForObject("SELECT id_pais FROM paises WHERE nombre_pais = 'Pais Invitacion Concurrente'", Long.class);
+        long tipo = jdbc.queryForObject("SELECT id_tipo_documento FROM tipos_documento WHERE codigo_tipo = 'INV-CONC'", Long.class);
+
+        jdbc.update("INSERT INTO personas (pais_documento_id, tipo_documento_id, rut_dni, nombre_completo, email) "
+                + "VALUES (?, ?, 'INV-C1', 'Invitado Concurrente', 'invitado.concurrente@example.invalid')", pais, tipo);
+        long personaConcurrenteId = jdbc.queryForObject("SELECT id_persona FROM personas WHERE email = 'invitado.concurrente@example.invalid'", Long.class);
+
+        String concToken = tokenUtil.generarTokenSeguro();
+        String concHash = tokenUtil.hashTokenSHA256(concToken);
+
+        tx.executeWithoutResult(status -> {
+            var invitacion = new Invitacion();
+            invitacion.setPersona(personasRepo.findById(personaConcurrenteId).orElseThrow());
+            invitacion.setEmailDestinatario("invitado.concurrente@example.invalid");
+            invitacion.setRol(rolesRepo.findById(rolId).orElseThrow());
+            invitacion.setCreadoPorUsuario(usuariosRepo.findById(usuarioId).orElseThrow());
+            invitacion.setTokenHash(concHash);
+            invitacion.setFechaCreacion(ahora);
+            invitacion.setFechaExpiracion(ahora.plusHours(48));
+            invitacionesRepo.saveAndFlush(invitacion);
+        });
+
+        CountDownLatch inicioConcurrencia = new CountDownLatch(1);
+        try (var executor = Executors.newFixedThreadPool(2)) {
+            var tareas = new java.util.ArrayList<Future<Integer>>();
+            for (int i = 0; i < 2; i++) {
+                tareas.add(executor.submit(() -> {
+                    inicioConcurrencia.await();
+                    try {
+                        invitacionService.activar(concToken, "Password123!");
+                        return 200;
+                    } catch (ResponseStatusException exception) {
+                        return exception.getStatusCode().value();
+                    }
+                }));
+            }
+            inicioConcurrencia.countDown();
+            assertEquals(List.of(200, 400), java.util.stream.Stream.of(
+                    tareas.get(0).get(20, TimeUnit.SECONDS),
+                    tareas.get(1).get(20, TimeUnit.SECONDS))
+                    .sorted().toList());
+        }
+
+        // Verify exactly 1 user was created and invitation is used
+        assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM usuarios WHERE persona_id = ?",
+                Integer.class, personaConcurrenteId));
+        assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM invitaciones WHERE token_hash = ? AND usada = 1",
+                Integer.class, concHash));
+    }
+
+
 
     private void verificarBloqueo(TransactionTemplate tx, Runnable marcar,
                                    java.util.function.Supplier<Boolean> leerUsada) throws Exception {
