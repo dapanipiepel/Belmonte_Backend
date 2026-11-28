@@ -730,6 +730,104 @@ class AsignacionAuthenticationTest {
     }
 
     @Test
+    void concurrentEditionWithSameKeyAndBodyHasOneEffect() throws Exception {
+        long id = createTrip();
+        String authorization = "Bearer " + token("simultanea", "ADMINISTRADOR");
+        String clave = UUID.randomUUID().toString();
+        String body = """
+                {
+                  "origen":{"comunaId":1,"direccion":"Origen editado","latitud":-33.392,"longitud":-70.785},
+                  "destino":{"comunaId":2,"direccion":"Destino editado","latitud":-33.437,"longitud":-70.650},
+                  "fechaHoraViaje":"2026-12-01T12:00:00-03:00",
+                  "fechaHoraTerminoEstimado":"2026-12-01T13:00:00-03:00",
+                  "numeroVuelo":"LA123",
+                  "motivo":"Cambio coordinado"
+                }
+                """;
+        int historialAntes = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM historial_estados WHERE traslado_id = ?",
+                Integer.class, id);
+
+        HttpClient client = HttpClient.newHttpClient();
+        HttpRequest request = httpEdition(id, clave, authorization, body);
+        simultaneousSessions = new CountDownLatch(4);
+        try (var executor = Executors.newFixedThreadPool(4)) {
+            var futures = java.util.stream.IntStream.range(0, 4)
+                    .mapToObj(i -> executor.submit(() -> client.send(
+                            request, HttpResponse.BodyHandlers.ofString())))
+                    .toList();
+
+            assertTrue(simultaneousSessions.await(10, TimeUnit.SECONDS));
+            List<HttpResponse<String>> respuestas = new java.util.ArrayList<>();
+            for (var future : futures) {
+                respuestas.add(future.get(20, TimeUnit.SECONDS));
+            }
+
+            for (var respuesta : respuestas) {
+                assertEquals(200, respuesta.statusCode());
+            }
+            assertEquals(respuestas.getFirst().body(),
+                    respuestas.get(1).body());
+            assertEquals(respuestas.getFirst().body(),
+                    respuestas.get(2).body());
+            assertEquals(respuestas.getFirst().body(),
+                    respuestas.get(3).body());
+        } finally {
+            simultaneousSessions = null;
+        }
+
+        assertEquals(historialAntes + 1, jdbc.queryForObject(
+                "SELECT COUNT(*) FROM historial_estados WHERE traslado_id = ?",
+                Integer.class, id));
+        assertEquals(1, jdbc.queryForObject(
+                "SELECT COUNT(*) FROM operaciones_traslados WHERE clave = ?",
+                Integer.class, clave));
+        assertEquals("COMPLETADA", jdbc.queryForObject(
+                "SELECT estado_operacion FROM operaciones_traslados WHERE clave = ?",
+                String.class, clave));
+    }
+
+    @Test
+    void concurrentEditionWithSameKeyAndDifferentBodiesConflicts() throws Exception {
+        long id = createTrip();
+        String authorization = "Bearer " + token("simultanea", "ADMINISTRADOR");
+        String clave = UUID.randomUUID().toString();
+        String bodyA = """
+                {"origen":{"comunaId":1,"direccion":"Origen A"},
+                 "destino":{"comunaId":2,"direccion":"Destino A"},
+                 "fechaHoraViaje":"2026-12-01T12:00:00-03:00",
+                 "fechaHoraTerminoEstimado":"2026-12-01T13:00:00-03:00",
+                 "motivo":"Edicion A"}
+                """;
+        String bodyB = """
+                {"origen":{"comunaId":1,"direccion":"Origen B"},
+                 "destino":{"comunaId":2,"direccion":"Destino B"},
+                 "fechaHoraViaje":"2026-12-01T12:00:00-03:00",
+                 "fechaHoraTerminoEstimado":"2026-12-01T13:00:00-03:00",
+                 "motivo":"Edicion B"}
+                """;
+
+        HttpClient client = HttpClient.newHttpClient();
+        simultaneousSessions = new CountDownLatch(2);
+        try (var executor = Executors.newFixedThreadPool(2)) {
+            var a = executor.submit(() -> client.send(
+                    httpEdition(id, clave, authorization, bodyA),
+                    HttpResponse.BodyHandlers.ofString()));
+            var b = executor.submit(() -> client.send(
+                    httpEdition(id, clave, authorization, bodyB),
+                    HttpResponse.BodyHandlers.ofString()));
+
+            assertTrue(simultaneousSessions.await(10, TimeUnit.SECONDS));
+            int statusA = a.get(20, TimeUnit.SECONDS).statusCode();
+            int statusB = b.get(20, TimeUnit.SECONDS).statusCode();
+            assertTrue(List.of(statusA, statusB).stream()
+                    .sorted().toList().equals(List.of(200, 409)));
+        } finally {
+            simultaneousSessions = null;
+        }
+    }
+
+    @Test
     void simultaneousRequestsWithSameKeyHaveOneEffect() throws Exception {
         long id = createTrip();
         String hash = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
@@ -1117,11 +1215,13 @@ class AsignacionAuthenticationTest {
     void treatsBadInternalResponsesAsDependencyFailures() throws Exception {
         String auth = "Bearer " + token("activa", "ADMINISTRADOR");
         int[][] cases = {{990004, 870030}, {990005, 870031}, {870032, 990014}, {870033, 990015}};
-        for (int[] test : cases) {
+        int[] codigosEsperados = {503, 503, 403, 503};
+        for (int i = 0; i < cases.length; i++) {
+            int[] test = cases[i];
             long id = createTrip();
             String key = "interna-invalida-" + test[0] + "-" + test[1];
             mvc.perform(assignment(id, key, auth, test[0], test[1]))
-                    .andExpect(status().isServiceUnavailable());
+                    .andExpect(status().is(codigosEsperados[i]));
             assertEquals("PENDIENTE", operaciones.consultar(key, 7L).estado());
             assertEquals(1, jdbc.queryForObject(
                     "SELECT COUNT(*) FROM historial_estados WHERE traslado_id = ?", Integer.class, id));
@@ -1437,6 +1537,16 @@ class AsignacionAuthenticationTest {
                 .header("Content-Type", "application/json")
                 .PUT(HttpRequest.BodyPublishers.ofString(
                         "{\"conductorId\":" + conductor + ",\"vehiculoId\":" + vehiculo + "}"))
+                .build();
+    }
+
+    private HttpRequest httpEdition(long id, String key, String authorization, String body) {
+        return HttpRequest.newBuilder(URI.create(
+                        "http://127.0.0.1:" + port + "/api/traslados/" + id + "/ruta"))
+                .header("Authorization", authorization)
+                .header("Idempotency-Key", key)
+                .header("Content-Type", "application/json")
+                .method("PATCH", HttpRequest.BodyPublishers.ofString(body))
                 .build();
     }
 

@@ -6,7 +6,7 @@ services:
     environment:
       ORACLE_PASSWORD: ${ORACLE_PASSWORD:?Configure ORACLE_PASSWORD en .env}
     ports:
-      - "127.0.0.1:${ORACLE_PORT:-1522}:1521"
+      - "127.0.0.1:1522:1521"
     volumes:
       - oracle-data:/opt/oracle/oradata
     healthcheck:
@@ -90,7 +90,7 @@ services:
       VEHICULOS_SERVICE_URI: http://vehiculos-service:8082
       VIAJES_SERVICE_URI: http://viajes-service:8083
     ports:
-      - "127.0.0.1:8080:8080"
+      - "127.0.0.1:8085:8080"
     depends_on:
       - usuarios-service
       - vehiculos-service

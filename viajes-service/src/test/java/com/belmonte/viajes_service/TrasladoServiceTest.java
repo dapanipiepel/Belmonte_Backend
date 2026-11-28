@@ -5,7 +5,11 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import com.belmonte.viajes_service.dto.TrasladoRequest;
 import com.belmonte.viajes_service.dto.UbicacionRequest;
+import com.belmonte.viajes_service.dto.AsignacionRequest;
+import com.belmonte.viajes_service.dto.EditarTrasladoRequest;
+import com.belmonte.viajes_service.service.MotivoValidacion;
 import com.belmonte.viajes_service.model.EstadoTraslado;
+import com.belmonte.viajes_service.model.HistorialEstado;
 import com.belmonte.viajes_service.model.Traslado;
 import com.belmonte.viajes_service.repository.EstadoTrasladoRepository;
 import com.belmonte.viajes_service.repository.BarreraRecursoRepository;
@@ -22,6 +26,8 @@ import java.util.Set;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.verify;
+import org.mockito.ArgumentCaptor;
 
 class TrasladoServiceTest {
 
@@ -108,5 +114,112 @@ class TrasladoServiceTest {
 
         Traslado creado = service.crear(request, 1L);
         assertEquals(10L, creado.getId());
+    }
+
+    @Test
+    void reassignmentRecordsActorResourcesAndReason() throws Exception {
+        TrasladoRepository traslados = mock(TrasladoRepository.class);
+        UbicacionRepository ubicaciones = mock(UbicacionRepository.class);
+        EstadoTrasladoRepository estados = mock(EstadoTrasladoRepository.class);
+        HistorialEstadoRepository historial = mock(HistorialEstadoRepository.class);
+        BarreraRecursoRepository barreras = mock(BarreraRecursoRepository.class);
+
+        Traslado traslado = new Traslado(
+                1L,
+                new com.belmonte.viajes_service.model.Ubicacion(1L, "Origen", null, null),
+                new com.belmonte.viajes_service.model.Ubicacion(2L, "Destino", null, null),
+                OffsetDateTime.parse("2026-12-01T10:00:00-03:00"),
+                OffsetDateTime.parse("2026-12-01T11:00:00-03:00"),
+                null,
+                Set.of(101L));
+        var idField = Traslado.class.getDeclaredField("id");
+        idField.setAccessible(true);
+        idField.set(traslado, 10L);
+        traslado.asignar(20L, 30L);
+
+        when(traslados.findById(10L)).thenReturn(java.util.Optional.of(traslado));
+        when(traslados.saveAndFlush(any())).thenAnswer(invocation -> invocation.getArgument(0));
+        EstadoTraslado asignado = new EstadoTraslado("ASIGNADO", "Asignado");
+        when(estados.lockOperaciones())
+                .thenReturn(java.util.Optional.of(new EstadoTraslado("PENDIENTE", "Pendiente")));
+        when(historial.findByTraslado_IdOrderByFechaCambioDescIdDesc(10L))
+                .thenReturn(java.util.List.of(new HistorialEstado(traslado, asignado, 1L, null)));
+        when(estados.findByCodigo("ASIGNADO"))
+                .thenReturn(java.util.Optional.of(asignado));
+        when(traslados.conductorSolapado(any(), any(), any())).thenReturn(java.util.List.of());
+        when(traslados.vehiculoSolapado(any(), any(), any())).thenReturn(java.util.List.of());
+
+        TrasladoService service = new TrasladoService(
+                traslados, ubicaciones, estados, historial, barreras);
+        Traslado reasignado = service.asignar(
+                10L,
+                new AsignacionRequest(21L, 31L, "Cambio por disponibilidad"),
+                99L,
+                "barrera-conductor",
+                "barrera-vehiculo");
+
+        assertEquals(21L, reasignado.getConductorId());
+        assertEquals(31L, reasignado.getVehiculoId());
+        ArgumentCaptor<HistorialEstado> captor = ArgumentCaptor.forClass(HistorialEstado.class);
+        verify(historial).save(captor.capture());
+        HistorialEstado registro = captor.getValue();
+        assertEquals(99L, registro.getUsuarioId());
+        org.junit.jupiter.api.Assertions.assertTrue(
+                registro.getMotivo().contains("conductor=20->21"));
+        org.junit.jupiter.api.Assertions.assertTrue(
+                registro.getMotivo().contains("vehiculo=30->31"));
+        org.junit.jupiter.api.Assertions.assertTrue(
+                registro.getMotivo().contains("Cambio por disponibilidad"));
+    }
+
+    @Test
+    void rejectsEditingTransferInProgress() throws Exception {
+        TrasladoRepository traslados = mock(TrasladoRepository.class);
+        UbicacionRepository ubicaciones = mock(UbicacionRepository.class);
+        EstadoTrasladoRepository estados = mock(EstadoTrasladoRepository.class);
+        HistorialEstadoRepository historial = mock(HistorialEstadoRepository.class);
+        BarreraRecursoRepository barreras = mock(BarreraRecursoRepository.class);
+
+        Traslado traslado = new Traslado(
+                1L,
+                new com.belmonte.viajes_service.model.Ubicacion(1L, "Origen", null, null),
+                new com.belmonte.viajes_service.model.Ubicacion(2L, "Destino", null, null),
+                OffsetDateTime.parse("2026-12-01T10:00:00-03:00"),
+                OffsetDateTime.parse("2026-12-01T11:00:00-03:00"),
+                null,
+                Set.of(101L));
+        var idField = Traslado.class.getDeclaredField("id");
+        idField.setAccessible(true);
+        idField.set(traslado, 10L);
+
+        EstadoTraslado enCurso = new EstadoTraslado("EN_CURSO", "En curso");
+        when(traslados.findById(10L)).thenReturn(java.util.Optional.of(traslado));
+        when(historial.findByTraslado_IdOrderByFechaCambioDescIdDesc(10L))
+                .thenReturn(java.util.List.of(
+                        new HistorialEstado(traslado, enCurso, 99L, null)));
+
+        TrasladoService service = new TrasladoService(
+                traslados, ubicaciones, estados, historial, barreras);
+        EditarTrasladoRequest request = new EditarTrasladoRequest(
+                new UbicacionRequest(1L, "Origen nuevo", null, null),
+                new UbicacionRequest(2L, "Destino nuevo", null, null),
+                OffsetDateTime.parse("2026-12-01T12:00:00-03:00"),
+                OffsetDateTime.parse("2026-12-01T13:00:00-03:00"),
+                null,
+                "Cambio autorizado");
+
+        ResponseStatusException error = assertThrows(
+                ResponseStatusException.class,
+                () -> service.editar(10L, request, 99L));
+        assertEquals(409, error.getStatusCode().value());
+    }
+
+    @Test
+    void rejectsMotivoOverUtf8ByteLimit() {
+        String motivo = "á".repeat(251);
+        ResponseStatusException error = assertThrows(
+                ResponseStatusException.class,
+                () -> MotivoValidacion.validar(motivo));
+        assertEquals(400, error.getStatusCode().value());
     }
 }

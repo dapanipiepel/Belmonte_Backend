@@ -72,7 +72,7 @@ public class ValidacionRecursosClient {
         }
     }
 
-    private void validarComuna(Long id) {
+    public void validarComuna(Long id) {
         JsonNode comuna = consultar(usuariosUri + "/internal/comunas/" + id, "Comuna");
         validarId(comuna, "idComuna", id);
     }
@@ -120,6 +120,12 @@ public class ValidacionRecursosClient {
         }
         if (response.statusCode() == 404) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, recurso + " no encontrado");
+        }
+        if (response.statusCode() == 401) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Credencial interna invalida");
+        }
+        if (response.statusCode() == 403) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Credencial interna no autorizada");
         }
         if (response.statusCode() != 200) {
             log.warn("La consulta de {} respondio HTTP {}", recurso, response.statusCode());

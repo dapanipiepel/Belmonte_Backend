@@ -32,6 +32,7 @@ public class AsignacionIdempotenteService {
             String clave, Long actorId, String sesionId, Long trasladoId, AsignacionRequest request,
             OffsetDateTime jwtExpiraEn) {
         validarClave(clave);
+        MotivoValidacion.validar(request.motivo());
         if (sesionId == null || sesionId.isBlank() || sesionId.length() > 36) {
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Sesion invalida");
         }
@@ -73,7 +74,10 @@ public class AsignacionIdempotenteService {
 
     private String huella(Long trasladoId, AsignacionRequest request) {
         try {
-            String datos = trasladoId + ":" + request.conductorId() + ":" + request.vehiculoId();
+            String motivo = request.motivo() == null ? "" : request.motivo().trim();
+            String datos = trasladoId + ":" + request.conductorId() + ":"
+                    + request.vehiculoId()
+                    + (motivo.isEmpty() ? "" : ":" + motivo);
             return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
                     .digest(datos.getBytes(StandardCharsets.UTF_8)));
         } catch (NoSuchAlgorithmException exception) {
