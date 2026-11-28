@@ -487,12 +487,16 @@ class UsuariosOracleMigrationTest {
     private void verificarEmpresas(ConfigurableApplicationContext context) {
         var empresas = context.getBean(EmpresaService.class);
         var jdbc = context.getBean(JdbcTemplate.class);
-        var request = new EmpresaRequest("ORACLE-TEST-1", "Empresa Oracle", "123", "test@example.invalid");
+        var request = new EmpresaRequest("76.000.006-k", "Empresa Oracle", "123", "test@example.invalid");
         var empresa = empresas.crear(request);
         assertTrue(empresa.getIdEmpresa() > 0);
+        assertEquals("76000006-K", empresa.getRutEmpresa());
         assertEquals("Empresa Oracle", empresas.buscar(empresa.getIdEmpresa()).getRazonSocial());
         assertTrue(empresas.listar().stream().anyMatch(item -> item.getIdEmpresa().equals(empresa.getIdEmpresa())));
-        assertEquals(409, assertThrows(ResponseStatusException.class, () -> empresas.crear(request))
+        var pagina = empresas.listarPaginado("76.000.006", null, null, 0, 10);
+        assertEquals(1, pagina.getTotalElements());
+        assertEquals(409, assertThrows(ResponseStatusException.class,
+                () -> empresas.crear(new EmpresaRequest("76000006-K", "Otra Oracle", null, null)))
                 .getStatusCode().value());
         String largo = "\u00e9".repeat(150);
         String semantica = jdbc.queryForObject(
@@ -501,7 +505,7 @@ class UsuariosOracleMigrationTest {
         Integer bytes = jdbc.queryForObject("SELECT LENGTHB(?) FROM DUAL", Integer.class, largo);
         if ("B".equals(semantica) && bytes != null && bytes > 150) {
             assertEquals(400, assertThrows(ResponseStatusException.class,
-                    () -> empresas.crear(new EmpresaRequest("ORACLE-TEST-2", largo, null, null)))
+                    () -> empresas.crear(new EmpresaRequest("76.123.456-0", largo, null, null)))
                     .getStatusCode().value());
         }
     }

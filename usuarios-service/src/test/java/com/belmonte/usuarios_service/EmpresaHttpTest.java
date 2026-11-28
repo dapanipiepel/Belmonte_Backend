@@ -47,7 +47,7 @@ class EmpresaHttpTest {
         String solicitante = iniciarSesion("SOLICITANTE");
         String conductor = iniciarSesion("CONDUCTOR");
         String body = """
-                {"rutEmpresa":" TEST-1 ","razonSocial":" Empresa A ",
+                {"rutEmpresa":" 76.000.006 - k ","razonSocial":" Empresa A ",
                  "telefono":"123456","email":"empresa@example.invalid"}
                 """;
         mvc.perform(get("/api/empresas")).andExpect(status().isUnauthorized());
@@ -59,20 +59,22 @@ class EmpresaHttpTest {
         String created = mvc.perform(post("/api/empresas").header("Authorization", admin)
                 .contentType("application/json").content(body))
                 .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.rutEmpresa").value("TEST-1"))
+                .andExpect(jsonPath("$.rutEmpresa").value("76000006-K"))
                 .andExpect(jsonPath("$.razonSocial").value("Empresa A"))
                 .andReturn().getResponse().getContentAsString();
         long id = json.readTree(created).get("idEmpresa").asLong();
         String otra = mvc.perform(post("/api/empresas").header("Authorization", admin)
                 .contentType("application/json")
-                .content("{\"rutEmpresa\":\"TEST-3\",\"razonSocial\":\"Empresa 0\"}"))
-                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+                .content("{\"rutEmpresa\":\"76.123.456-0\",\"razonSocial\":\"Empresa 0\"}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.rutEmpresa").value("76123456-0"))
+                .andReturn().getResponse().getContentAsString();
         long otroId = json.readTree(otra).get("idEmpresa").asLong();
         mvc.perform(get("/api/empresas").header("Authorization", solicitante))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(2))
                 .andExpect(jsonPath("$[0].idEmpresa").value(otroId))
                 .andExpect(jsonPath("$[1].idEmpresa").value(id))
-                .andExpect(jsonPath("$[1].rutEmpresa").value("TEST-1"))
+                .andExpect(jsonPath("$[1].rutEmpresa").value("76000006-K"))
                 .andExpect(jsonPath("$[0].telefono").doesNotExist())
                 .andExpect(jsonPath("$[0].email").doesNotExist());
         mvc.perform(get("/api/empresas/{id}", id).header("Authorization", solicitante))
@@ -82,41 +84,173 @@ class EmpresaHttpTest {
                 .andExpect(jsonPath("$.email").value("empresa@example.invalid"));
         mvc.perform(get("/api/empresas/999999").header("Authorization", admin)).andExpect(status().isNotFound());
         mvc.perform(get("/api/empresas/0").header("Authorization", admin)).andExpect(status().isBadRequest());
-        mvc.perform(post("/api/empresas").header("Authorization", admin)
-                .contentType("application/json").content(body)).andExpect(status().isConflict());
+        for (String duplicado : List.of(
+                body,
+                "{\"rutEmpresa\":\"76000006-K\",\"razonSocial\":\"Otra\"}",
+                "{\"rutEmpresa\":\"76000006k\",\"razonSocial\":\"Otra\"}",
+                "{\"rutEmpresa\":\"076.000.006-k\",\"razonSocial\":\"Otra\"}")) {
+            mvc.perform(post("/api/empresas").header("Authorization", admin)
+                    .contentType("application/json").content(duplicado)).andExpect(status().isConflict());
+        }
         mvc.perform(post("/api/auth/logout").header("Authorization", solicitante)).andExpect(status().isOk());
         mvc.perform(get("/api/empresas").header("Authorization", solicitante)).andExpect(status().isUnauthorized());
     }
 
     @Test
-    void validaDatosYEvitaDuplicadosConcurrentes() throws Exception {
+    void validaDatosRutYEvitaDuplicadosConcurrentes() throws Exception {
         String admin = iniciarSesion("ADMINISTRADOR");
         for (String invalid : List.of(
                 "{",
                 "{\"rutEmpresa\":\" \",\"razonSocial\":\"Empresa\"}",
-                "{\"rutEmpresa\":\"TEST-2\",\"razonSocial\":\" \"}",
-                "{\"rutEmpresa\":\"TEST-2\",\"razonSocial\":\"Empresa\",\"email\":\"no-es-correo\"}",
+                "{\"rutEmpresa\":\"12.345.678-5\",\"razonSocial\":\" \"}",
+                "{\"rutEmpresa\":\"12.345.678-5\",\"razonSocial\":\"Empresa\",\"email\":\"no-es-correo\"}",
                 "{\"rutEmpresa\":\"" + "A".repeat(21) + "\",\"razonSocial\":\"Empresa\"}")) {
             mvc.perform(post("/api/empresas").header("Authorization", admin)
                     .contentType("application/json").content(invalid)).andExpect(status().isBadRequest())
                     .andExpect(jsonPath("$.error").value("Datos de empresa invalidos"));
         }
-        String body = "{\"rutEmpresa\":\"TEST-2\",\"razonSocial\":\"Empresa\"}";
+        for (String rutInvalido : List.of(
+                "{\"rutEmpresa\":\"TEST-2\",\"razonSocial\":\"Empresa\"}",
+                "{\"rutEmpresa\":\"76.000.006-5\",\"razonSocial\":\"Empresa\"}",
+                "{\"rutEmpresa\":\"12.345.678\",\"razonSocial\":\"Empresa\"}",
+                "{\"rutEmpresa\":\"00.000.000-0\",\"razonSocial\":\"Empresa\"}")) {
+            mvc.perform(post("/api/empresas").header("Authorization", admin)
+                    .contentType("application/json").content(rutInvalido)).andExpect(status().isBadRequest());
+        }
+        String bodyConPuntos = "{\"rutEmpresa\":\"12.345.678-5\",\"razonSocial\":\"Empresa\"}";
+        String bodyCompacto = "{\"rutEmpresa\":\"123456785\",\"razonSocial\":\"Empresa\"}";
         CountDownLatch inicio = new CountDownLatch(1);
         try (var executor = Executors.newFixedThreadPool(2)) {
-            var tarea = (java.util.concurrent.Callable<Integer>) () -> {
+            var primera = executor.submit(() -> {
                 inicio.await();
                 return mvc.perform(post("/api/empresas").header("Authorization", admin)
-                        .contentType("application/json").content(body)).andReturn().getResponse().getStatus();
-            };
-            var first = executor.submit(tarea);
-            var second = executor.submit(tarea);
+                        .contentType("application/json").content(bodyConPuntos)).andReturn().getResponse().getStatus();
+            });
+            var segunda = executor.submit(() -> {
+                inicio.await();
+                return mvc.perform(post("/api/empresas").header("Authorization", admin)
+                        .contentType("application/json").content(bodyCompacto)).andReturn().getResponse().getStatus();
+            });
             inicio.countDown();
             assertEquals(List.of(201, 409), java.util.stream.Stream.of(
-                    first.get(20, TimeUnit.SECONDS), second.get(20, TimeUnit.SECONDS)).sorted().toList());
+                    primera.get(20, TimeUnit.SECONDS), segunda.get(20, TimeUnit.SECONDS)).sorted().toList());
         }
         assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM empresas", Integer.class));
+        assertEquals("12345678-5", jdbc.queryForObject("SELECT rut_empresa FROM empresas", String.class));
         assertTrue(jdbc.queryForObject("SELECT telefono IS NULL AND email IS NULL FROM empresas", Boolean.class));
+    }
+
+    @Test
+    void filtraYPaginaEmpresasManteniendoCompatibilidad() throws Exception {
+        String admin = iniciarSesion("ADMINISTRADOR");
+        String solicitante = iniciarSesion("SOLICITANTE");
+        String conductor = iniciarSesion("CONDUCTOR");
+
+        for (String payload : List.of(
+                "{\"rutEmpresa\":\"76.000.006-k\",\"razonSocial\":\"Acero Norte SpA\",\"telefono\":\"111\",\"email\":\"a@example.invalid\"}",
+                "{\"rutEmpresa\":\"76.123.456-0\",\"razonSocial\":\"Belmonte 100%_Logistica\",\"telefono\":\"222\",\"email\":\"b@example.invalid\"}",
+                "{\"rutEmpresa\":\"20.000.003-k\",\"razonSocial\":\"Comercial Sur\",\"telefono\":\"333\",\"email\":\"c@example.invalid\"}",
+                "{\"rutEmpresa\":\"11.111.111-1\",\"razonSocial\":\"Distribuidora Norte\",\"telefono\":\"444\",\"email\":\"d@example.invalid\"}")) {
+            mvc.perform(post("/api/empresas").header("Authorization", admin)
+                    .contentType("application/json").content(payload)).andExpect(status().isCreated());
+        }
+
+        // Sin parametros de paginacion devuelve arreglo compatible
+        mvc.perform(get("/api/empresas").header("Authorization", solicitante))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$").isArray())
+                .andExpect(jsonPath("$.length()").value(4))
+                .andExpect(jsonPath("$[0].razonSocial").value("Acero Norte SpA"))
+                .andExpect(jsonPath("$[3].razonSocial").value("Distribuidora Norte"));
+
+        // Filtros opcionales sin paginacion siguen devolviendo arreglo
+        mvc.perform(get("/api/empresas").param("q", "norte").header("Authorization", solicitante))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$").isArray())
+                .andExpect(jsonPath("$.length()").value(2))
+                .andExpect(jsonPath("$[0].razonSocial").value("Acero Norte SpA"))
+                .andExpect(jsonPath("$[1].razonSocial").value("Distribuidora Norte"));
+
+        mvc.perform(get("/api/empresas").param("rut", "76.000.006-k").header("Authorization", admin))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].rutEmpresa").value("76000006-K"));
+
+        mvc.perform(get("/api/empresas").param("q", "20.000.003").header("Authorization", admin))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].rutEmpresa").value("20000003-K"));
+
+        // Escapado seguro de comodines LIKE (% y _)
+        mvc.perform(get("/api/empresas").param("razonSocial", "100%_").header("Authorization", admin))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].rutEmpresa").value("76123456-0"));
+
+        // Filtros combinados
+        mvc.perform(get("/api/empresas").param("razonSocial", "norte").param("rut", "11.111")
+                        .header("Authorization", admin))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].rutEmpresa").value("11111111-1"));
+
+        // Paginacion con pagina y tamano
+        mvc.perform(get("/api/empresas").param("pagina", "0").param("tamano", "2")
+                        .header("Authorization", solicitante))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.empresas.length()").value(2))
+                .andExpect(jsonPath("$.empresas[0].razonSocial").value("Acero Norte SpA"))
+                .andExpect(jsonPath("$.empresas[1].razonSocial").value("Belmonte 100%_Logistica"))
+                .andExpect(jsonPath("$.empresas[0].telefono").doesNotExist())
+                .andExpect(jsonPath("$.empresas[0].email").doesNotExist())
+                .andExpect(jsonPath("$.pagina").value(0))
+                .andExpect(jsonPath("$.tamano").value(2))
+                .andExpect(jsonPath("$.total").value(4))
+                .andExpect(jsonPath("$.totalPaginas").value(2))
+                .andExpect(jsonPath("$.hayMas").value(true));
+
+        mvc.perform(get("/api/empresas").param("pagina", "1").param("tamano", "2")
+                        .header("Authorization", solicitante))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.empresas.length()").value(2))
+                .andExpect(jsonPath("$.empresas[0].razonSocial").value("Comercial Sur"))
+                .andExpect(jsonPath("$.empresas[1].razonSocial").value("Distribuidora Norte"))
+                .andExpect(jsonPath("$.pagina").value(1))
+                .andExpect(jsonPath("$.hayMas").value(false));
+
+        // Solo pagina (usa tamano por defecto 20) y solo tamano (usa pagina 0)
+        mvc.perform(get("/api/empresas").param("pagina", "0").header("Authorization", admin))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.tamano").value(20))
+                .andExpect(jsonPath("$.empresas.length()").value(4))
+                .andExpect(jsonPath("$.hayMas").value(false));
+
+        mvc.perform(get("/api/empresas").param("tamano", "1").param("q", "norte")
+                        .header("Authorization", admin))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.pagina").value(0))
+                .andExpect(jsonPath("$.tamano").value(1))
+                .andExpect(jsonPath("$.total").value(2))
+                .andExpect(jsonPath("$.totalPaginas").value(2))
+                .andExpect(jsonPath("$.hayMas").value(true))
+                .andExpect(jsonPath("$.empresas[0].razonSocial").value("Acero Norte SpA"));
+
+        // Permisos y parametros invalidos
+        mvc.perform(get("/api/empresas").param("pagina", "0").param("tamano", "10")
+                        .header("Authorization", conductor))
+                .andExpect(status().isForbidden());
+        mvc.perform(get("/api/empresas").param("pagina", "-1").header("Authorization", admin))
+                .andExpect(status().isBadRequest());
+        mvc.perform(get("/api/empresas").param("tamano", "0").header("Authorization", admin))
+                .andExpect(status().isBadRequest());
+        mvc.perform(get("/api/empresas").param("tamano", "51").header("Authorization", admin))
+                .andExpect(status().isBadRequest());
+        mvc.perform(get("/api/empresas").param("pagina", "abc").header("Authorization", admin))
+                .andExpect(status().isBadRequest());
+        mvc.perform(get("/api/empresas").param("q", "a".repeat(151)).header("Authorization", admin))
+                .andExpect(status().isBadRequest());
+        mvc.perform(get("/api/empresas").param("rut", "1".repeat(21)).header("Authorization", admin))
+                .andExpect(status().isBadRequest());
     }
 
     @Test
