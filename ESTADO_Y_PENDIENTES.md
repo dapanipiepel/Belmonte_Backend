@@ -15,6 +15,8 @@
 - Bloqueo de edición fuera de `PENDIENTE` o `ASIGNADO`.
 - Bloqueo de inicio posterior mientras el recurso mantenga un traslado `EN_CURSO`.
 - Barreras y recuperación de operaciones existentes.
+- Prueba HTTP multihilo en H2 para edición idempotente concurrente con la misma clave y cuerpo.
+- Prueba HTTP concurrente en H2 con la misma clave de edición y cuerpos distintos.
 
 ## Pendiente de integración real
 
