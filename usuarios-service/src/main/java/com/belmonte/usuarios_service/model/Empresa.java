@@ -7,6 +7,7 @@ import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import jakarta.persistence.UniqueConstraint;
+import org.hibernate.annotations.ColumnDefault;
 
 @Entity
 @Table(name = "empresas", uniqueConstraints = @UniqueConstraint(name = "uq_empresas_rut", columnNames = "rut_empresa"))
@@ -28,6 +29,10 @@ public class Empresa {
     @Column(name = "email", length = 120)
     private String email;
 
+    @ColumnDefault("1")
+    @Column(name = "activa", nullable = false)
+    private Integer activa = 1;
+
     protected Empresa() {}
 
     public Long getIdEmpresa() { return idEmpresa; }
@@ -35,4 +40,6 @@ public class Empresa {
     public String getRazonSocial() { return razonSocial; }
     public String getTelefono() { return telefono; }
     public String getEmail() { return email; }
+    public Integer getActiva() { return activa; }
+    public boolean isActiva() { return Integer.valueOf(1).equals(activa); }
 }

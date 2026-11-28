@@ -35,9 +35,16 @@ public class PasajeroService {
         String email = request.email().trim();
         String telefono = request.telefono().trim();
         if (!existe("paises", "id_pais", request.paisDocumentoId())
-                || !existe("tipos_documento", "id_tipo_documento", request.tipoDocumentoId())
-                || !existe("empresas", "id_empresa", request.empresaId())) {
+                || !existe("tipos_documento", "id_tipo_documento", request.tipoDocumentoId())) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Referencia de pasajero no encontrada");
+        }
+        List<Integer> estadoEmpresa = jdbc.queryForList(
+                "SELECT activa FROM empresas WHERE id_empresa = ?", Integer.class, request.empresaId());
+        if (estadoEmpresa.isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Referencia de pasajero no encontrada");
+        }
+        if (!Integer.valueOf(1).equals(estadoEmpresa.get(0))) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Empresa inactiva");
         }
         try {
             List<PersonaExistente> personas = jdbc.query("""

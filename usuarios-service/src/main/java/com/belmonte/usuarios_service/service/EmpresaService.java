@@ -3,6 +3,7 @@ package com.belmonte.usuarios_service.service;
 import com.belmonte.usuarios_service.dto.EmpresaRequest;
 import com.belmonte.usuarios_service.model.Empresa;
 import com.belmonte.usuarios_service.repository.EmpresaRepository;
+import jakarta.persistence.EntityManager;
 import jakarta.persistence.criteria.Predicate;
 import java.sql.SQLException;
 import java.util.ArrayList;
@@ -33,20 +34,27 @@ public class EmpresaService {
 
     private final EmpresaRepository empresas;
     private final JdbcTemplate jdbc;
+    private final EntityManager entityManager;
 
-    public EmpresaService(EmpresaRepository empresas, JdbcTemplate jdbc) {
+    public EmpresaService(EmpresaRepository empresas, JdbcTemplate jdbc, EntityManager entityManager) {
         this.empresas = empresas;
         this.jdbc = jdbc;
+        this.entityManager = entityManager;
     }
 
     @Transactional(readOnly = true)
     public List<Empresa> listar() {
-        return empresas.findAllByOrderByRazonSocialAscIdEmpresaAsc();
+        return empresas.findAllByActivaOrderByRazonSocialAscIdEmpresaAsc(1);
     }
 
     @Transactional(readOnly = true)
     public List<Empresa> listar(String q, String rut, String razonSocial) {
-        Specification<Empresa> filtro = crearFiltro(q, rut, razonSocial);
+        return listar(q, rut, razonSocial, true);
+    }
+
+    @Transactional(readOnly = true)
+    public List<Empresa> listar(String q, String rut, String razonSocial, boolean soloActivas) {
+        Specification<Empresa> filtro = crearFiltro(q, rut, razonSocial, soloActivas);
         if (filtro == null) {
             return empresas.findAllByOrderByRazonSocialAscIdEmpresaAsc();
         }
@@ -55,10 +63,16 @@ public class EmpresaService {
 
     @Transactional(readOnly = true)
     public Page<Empresa> listarPaginado(String q, String rut, String razonSocial, int pagina, int tamano) {
+        return listarPaginado(q, rut, razonSocial, true, pagina, tamano);
+    }
+
+    @Transactional(readOnly = true)
+    public Page<Empresa> listarPaginado(String q, String rut, String razonSocial, boolean soloActivas,
+            int pagina, int tamano) {
         if (pagina < 0 || tamano < 1 || tamano > TAMANO_MAXIMO) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Parametros de paginacion invalidos");
         }
-        Specification<Empresa> filtro = crearFiltro(q, rut, razonSocial);
+        Specification<Empresa> filtro = crearFiltro(q, rut, razonSocial, soloActivas);
         PageRequest pageable = PageRequest.of(pagina, tamano, ORDEN_LISTADO);
         return filtro == null ? empresas.findAll(pageable) : empresas.findAll(filtro, pageable);
     }
@@ -69,15 +83,15 @@ public class EmpresaService {
                 new ResponseStatusException(HttpStatus.NOT_FOUND, "Empresa no encontrada"));
     }
 
-    @Transactional
+    @Transactional(noRollbackFor = ResponseStatusException.class)
     public Empresa crear(EmpresaRequest request) {
         String rutNormalizado = normalizarRut(request.rutEmpresa());
         try {
             var clave = new GeneratedKeyHolder();
             jdbc.update(connection -> {
                 var statement = connection.prepareStatement("""
-                        INSERT INTO empresas (rut_empresa, razon_social, telefono, email)
-                        VALUES (?, ?, ?, ?)
+                        INSERT INTO empresas (rut_empresa, razon_social, telefono, email, activa)
+                        VALUES (?, ?, ?, ?, 1)
                         """, new String[] {"ID_EMPRESA"});
                 statement.setString(1, rutNormalizado);
                 statement.setString(2, request.razonSocial().trim());
@@ -92,17 +106,44 @@ public class EmpresaService {
             return empresas.findById(id.longValue()).orElseThrow(() ->
                     new IllegalStateException("No se encontro la empresa creada"));
         } catch (DataIntegrityViolationException | UncategorizedSQLException exception) {
-            if (esRutDuplicado(exception)) {
-                throw new ResponseStatusException(HttpStatus.CONFLICT, "RUT de empresa ya registrado");
-            }
-            if (excedeLongitud(exception)) {
-                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Campo de empresa demasiado largo para la base de datos");
-            }
-            throw exception;
+            throw traducirErrorSql(exception);
         }
     }
 
-    private String normalizarRut(String rut) {
+    @Transactional(noRollbackFor = ResponseStatusException.class)
+    public Empresa editar(Long id, EmpresaRequest request) {
+        if (id == null || id <= 0) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Empresa invalida");
+        }
+        String rutNormalizado = normalizarRut(request.rutEmpresa());
+        Integer estadoActual = bloquearEstado(id);
+        if (!Integer.valueOf(1).equals(estadoActual)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "No se puede editar una empresa inactiva");
+        }
+        try {
+            jdbc.update("""
+                    UPDATE empresas
+                    SET rut_empresa = ?, razon_social = ?, telefono = ?, email = ?
+                    WHERE id_empresa = ?
+                    """, rutNormalizado, request.razonSocial().trim(),
+                    opcional(request.telefono()), opcional(request.email()), id);
+            return recargar(id);
+        } catch (DataIntegrityViolationException | UncategorizedSQLException exception) {
+            throw traducirErrorSql(exception);
+        }
+    }
+
+    @Transactional(noRollbackFor = ResponseStatusException.class)
+    public Empresa cambiarEstado(Long id, boolean activa) {
+        if (id == null || id <= 0) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Empresa invalida");
+        }
+        bloquearEstado(id);
+        jdbc.update("UPDATE empresas SET activa = ? WHERE id_empresa = ?", activa ? 1 : 0, id);
+        return recargar(id);
+    }
+
+    String normalizarRut(String rut) {
         try {
             return RutChileno.normalizarYValidar(rut);
         } catch (IllegalArgumentException exception) {
@@ -110,15 +151,48 @@ public class EmpresaService {
         }
     }
 
-    private Specification<Empresa> crearFiltro(String q, String rut, String razonSocial) {
+    String opcional(String valor) {
+        return valor == null || valor.isBlank() ? null : valor.trim();
+    }
+
+    private Integer bloquearEstado(Long id) {
+        List<Integer> filas = jdbc.queryForList(
+                "SELECT activa FROM empresas WHERE id_empresa = ? FOR UPDATE", Integer.class, id);
+        if (filas.isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Empresa no encontrada");
+        }
+        return filas.get(0);
+    }
+
+    private Empresa recargar(Long id) {
+        Empresa empresa = empresas.findById(id).orElseThrow(() ->
+                new IllegalStateException("No se encontro la empresa actualizada"));
+        entityManager.refresh(empresa);
+        return empresa;
+    }
+
+    private RuntimeException traducirErrorSql(RuntimeException exception) {
+        if (esRutDuplicado(exception)) {
+            return new ResponseStatusException(HttpStatus.CONFLICT, "RUT de empresa ya registrado");
+        }
+        if (excedeLongitud(exception)) {
+            return new ResponseStatusException(HttpStatus.BAD_REQUEST, "Campo de empresa demasiado largo para la base de datos");
+        }
+        return exception;
+    }
+
+    private Specification<Empresa> crearFiltro(String q, String rut, String razonSocial, boolean soloActivas) {
         String qLimpio = validarFiltro(q, MAX_FILTRO_TEXTO);
         String rutLimpio = validarFiltro(rut, MAX_FILTRO_RUT);
         String razonLimpia = validarFiltro(razonSocial, MAX_FILTRO_TEXTO);
-        if (qLimpio == null && rutLimpio == null && razonLimpia == null) {
+        if (!soloActivas && qLimpio == null && rutLimpio == null && razonLimpia == null) {
             return null;
         }
         return (root, query, cb) -> {
             List<Predicate> predicados = new ArrayList<>();
+            if (soloActivas) {
+                predicados.add(cb.equal(root.get("activa"), 1));
+            }
             if (qLimpio != null) {
                 String patronTexto = patronLike(qLimpio);
                 Predicate porRazon = cb.like(cb.lower(root.get("razonSocial")), patronTexto, '!');
@@ -162,10 +236,6 @@ public class EmpresaService {
                 .replace("%", "!%")
                 .replace("_", "!_");
         return "%" + escapado + "%";
-    }
-
-    private String opcional(String valor) {
-        return valor == null || valor.isBlank() ? null : valor.trim();
     }
 
     private boolean esRutDuplicado(Throwable error) {

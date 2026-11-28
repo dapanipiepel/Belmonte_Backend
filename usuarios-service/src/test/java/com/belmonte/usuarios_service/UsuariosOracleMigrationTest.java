@@ -36,8 +36,10 @@ import com.belmonte.usuarios_service.model.Invitacion;
 import com.belmonte.usuarios_service.model.RecuperacionPassword;
 import com.belmonte.usuarios_service.service.CambioUsuarioTransacciones;
 import com.belmonte.usuarios_service.service.ComunaService;
+import com.belmonte.usuarios_service.service.EmpresaIdempotenteService;
 import com.belmonte.usuarios_service.service.EmpresaService;
 import com.belmonte.usuarios_service.service.PasajeroService;
+import com.belmonte.usuarios_service.dto.EmpresaEstadoRequest;
 import com.belmonte.usuarios_service.dto.EmpresaRequest;
 import com.belmonte.usuarios_service.dto.PasajeroRequest;
 import com.belmonte.usuarios_service.dto.BusquedaPasajeroRequest;
@@ -380,7 +382,7 @@ class UsuariosOracleMigrationTest {
         jdbc.update("INSERT INTO tipos_documento (codigo_tipo) VALUES ('ORACLE-PAS')");
         long pais = jdbc.queryForObject("SELECT id_pais FROM paises WHERE nombre_pais = 'Pais pasajeros Oracle'", Long.class);
         long tipo = jdbc.queryForObject("SELECT id_tipo_documento FROM tipos_documento WHERE codigo_tipo = 'ORACLE-PAS'", Long.class);
-        long empresa = jdbc.queryForObject("SELECT id_empresa FROM empresas WHERE rut_empresa = 'ORACLE-TEST-1'", Long.class);
+        long empresa = jdbc.queryForObject("SELECT id_empresa FROM empresas WHERE rut_empresa = '76000006-K'", Long.class);
         jdbc.update("INSERT INTO personas (pais_documento_id, tipo_documento_id, rut_dni, nombre_completo, email) "
                 + "VALUES (?, ?, 'ORACLE-U1', 'Usuario Oracle', 'usuario-pasajeros@example.invalid')", pais, tipo);
         long persona = jdbc.queryForObject("SELECT id_persona FROM personas WHERE email = 'usuario-pasajeros@example.invalid'",
@@ -486,18 +488,35 @@ class UsuariosOracleMigrationTest {
 
     private void verificarEmpresas(ConfigurableApplicationContext context) {
         var empresas = context.getBean(EmpresaService.class);
+        var idempotente = context.getBean(EmpresaIdempotenteService.class);
         var jdbc = context.getBean(JdbcTemplate.class);
         var request = new EmpresaRequest("76.000.006-k", "Empresa Oracle", "123", "test@example.invalid");
-        var empresa = empresas.crear(request);
+        var creado = idempotente.crear("oracle-emp-crear", 1L, request);
+        assertEquals(201, creado.codigo());
+        assertEquals(creado, idempotente.crear("oracle-emp-crear", 1L, request));
+        var empresa = empresas.listar().stream().filter(item -> "76000006-K".equals(item.getRutEmpresa()))
+                .findFirst().orElseThrow();
         assertTrue(empresa.getIdEmpresa() > 0);
-        assertEquals("76000006-K", empresa.getRutEmpresa());
+        assertTrue(empresa.isActiva());
         assertEquals("Empresa Oracle", empresas.buscar(empresa.getIdEmpresa()).getRazonSocial());
-        assertTrue(empresas.listar().stream().anyMatch(item -> item.getIdEmpresa().equals(empresa.getIdEmpresa())));
         var pagina = empresas.listarPaginado("76.000.006", null, null, 0, 10);
         assertEquals(1, pagina.getTotalElements());
         assertEquals(409, assertThrows(ResponseStatusException.class,
                 () -> empresas.crear(new EmpresaRequest("76000006-K", "Otra Oracle", null, null)))
                 .getStatusCode().value());
+        var editada = idempotente.editar("oracle-emp-editar", 1L, empresa.getIdEmpresa(),
+                new EmpresaRequest("76.000.006-K", "Empresa Oracle Editada", "456", "test@example.invalid"));
+        assertEquals(200, editada.codigo());
+        assertEquals("Empresa Oracle Editada", empresas.buscar(empresa.getIdEmpresa()).getRazonSocial());
+        var baja = idempotente.cambiarEstado("oracle-emp-baja", 1L, empresa.getIdEmpresa(),
+                new EmpresaEstadoRequest(false));
+        assertEquals(200, baja.codigo());
+        assertEquals(false, empresas.buscar(empresa.getIdEmpresa()).isActiva());
+        assertEquals("COMPLETADA", idempotente.consultar("oracle-emp-baja", 1L).estado());
+        var reactivada = idempotente.cambiarEstado("oracle-emp-alta", 1L, empresa.getIdEmpresa(),
+                new EmpresaEstadoRequest(true));
+        assertEquals(200, reactivada.codigo());
+        assertTrue(empresas.buscar(empresa.getIdEmpresa()).isActiva());
         String largo = "\u00e9".repeat(150);
         String semantica = jdbc.queryForObject(
                 "SELECT char_used FROM user_tab_columns WHERE table_name = 'EMPRESAS' AND column_name = 'RAZON_SOCIAL'",

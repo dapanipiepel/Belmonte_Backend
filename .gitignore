@@ -1,7 +1,8 @@
 .env
 .idea/
 *.iml
-.md
+*.md
+docs_locales/
 .docx
 .sql
 

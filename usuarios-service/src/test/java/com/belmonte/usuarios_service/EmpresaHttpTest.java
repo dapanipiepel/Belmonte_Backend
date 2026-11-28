@@ -3,7 +3,10 @@ package com.belmonte.usuarios_service;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -37,6 +40,7 @@ class EmpresaHttpTest {
 
     @BeforeEach
     void limpiar() {
+        jdbc.update("DELETE FROM operaciones_empresa");
         jdbc.update("DELETE FROM pasajeros");
         jdbc.update("DELETE FROM empresas");
     }
@@ -51,19 +55,36 @@ class EmpresaHttpTest {
                  "telefono":"123456","email":"empresa@example.invalid"}
                 """;
         mvc.perform(get("/api/empresas")).andExpect(status().isUnauthorized());
-        mvc.perform(post("/api/empresas").contentType("application/json").content(body))
+        mvc.perform(post("/api/empresas").header("Idempotency-Key", clave())
+                .contentType("application/json").content(body))
                 .andExpect(status().isUnauthorized());
-        mvc.perform(post("/api/empresas").header("Authorization", solicitante)
+        mvc.perform(post("/api/empresas").header("Authorization", solicitante).header("Idempotency-Key", clave())
                 .contentType("application/json").content(body)).andExpect(status().isForbidden());
         mvc.perform(get("/api/empresas").header("Authorization", conductor)).andExpect(status().isForbidden());
+        mvc.perform(post("/api/empresas").header("Authorization", admin)
+                .contentType("application/json").content(body)).andExpect(status().isBadRequest());
+        mvc.perform(post("/api/empresas").header("Authorization", admin).header("Idempotency-Key", " ")
+                .contentType("application/json").content(body)).andExpect(status().isBadRequest());
+        mvc.perform(post("/api/empresas").header("Authorization", admin).header("Idempotency-Key", "k".repeat(101))
+                .contentType("application/json").content(body)).andExpect(status().isBadRequest());
+        String claveCreacion = clave();
         String created = mvc.perform(post("/api/empresas").header("Authorization", admin)
+                .header("Idempotency-Key", claveCreacion)
                 .contentType("application/json").content(body))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.rutEmpresa").value("76000006-K"))
                 .andExpect(jsonPath("$.razonSocial").value("Empresa A"))
+                .andExpect(jsonPath("$.activa").value(true))
                 .andReturn().getResponse().getContentAsString();
         long id = json.readTree(created).get("idEmpresa").asLong();
+        // Reintento idempotente con la misma clave devuelve el mismo resultado sin duplicar
+        assertEquals(created, mvc.perform(post("/api/empresas").header("Authorization", admin)
+                .header("Idempotency-Key", claveCreacion)
+                .contentType("application/json")
+                .content("{\"rutEmpresa\":\"76000006k\",\"razonSocial\":\"Empresa A\",\"telefono\":\"123456\",\"email\":\"empresa@example.invalid\"}"))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString());
         String otra = mvc.perform(post("/api/empresas").header("Authorization", admin)
+                .header("Idempotency-Key", clave())
                 .contentType("application/json")
                 .content("{\"rutEmpresa\":\"76.123.456-0\",\"razonSocial\":\"Empresa 0\"}"))
                 .andExpect(status().isCreated())
@@ -75,13 +96,15 @@ class EmpresaHttpTest {
                 .andExpect(jsonPath("$[0].idEmpresa").value(otroId))
                 .andExpect(jsonPath("$[1].idEmpresa").value(id))
                 .andExpect(jsonPath("$[1].rutEmpresa").value("76000006-K"))
+                .andExpect(jsonPath("$[1].activa").value(true))
                 .andExpect(jsonPath("$[0].telefono").doesNotExist())
                 .andExpect(jsonPath("$[0].email").doesNotExist());
         mvc.perform(get("/api/empresas/{id}", id).header("Authorization", solicitante))
                 .andExpect(status().isForbidden());
         mvc.perform(get("/api/empresas/{id}", id).header("Authorization", admin))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.telefono").value("123456"))
-                .andExpect(jsonPath("$.email").value("empresa@example.invalid"));
+                .andExpect(jsonPath("$.email").value("empresa@example.invalid"))
+                .andExpect(jsonPath("$.activa").value(true));
         mvc.perform(get("/api/empresas/999999").header("Authorization", admin)).andExpect(status().isNotFound());
         mvc.perform(get("/api/empresas/0").header("Authorization", admin)).andExpect(status().isBadRequest());
         for (String duplicado : List.of(
@@ -90,6 +113,7 @@ class EmpresaHttpTest {
                 "{\"rutEmpresa\":\"76000006k\",\"razonSocial\":\"Otra\"}",
                 "{\"rutEmpresa\":\"076.000.006-k\",\"razonSocial\":\"Otra\"}")) {
             mvc.perform(post("/api/empresas").header("Authorization", admin)
+                    .header("Idempotency-Key", clave())
                     .contentType("application/json").content(duplicado)).andExpect(status().isConflict());
         }
         mvc.perform(post("/api/auth/logout").header("Authorization", solicitante)).andExpect(status().isOk());
@@ -105,18 +129,21 @@ class EmpresaHttpTest {
                 "{\"rutEmpresa\":\"12.345.678-5\",\"razonSocial\":\" \"}",
                 "{\"rutEmpresa\":\"12.345.678-5\",\"razonSocial\":\"Empresa\",\"email\":\"no-es-correo\"}",
                 "{\"rutEmpresa\":\"" + "A".repeat(21) + "\",\"razonSocial\":\"Empresa\"}")) {
-            mvc.perform(post("/api/empresas").header("Authorization", admin)
+            mvc.perform(post("/api/empresas").header("Authorization", admin).header("Idempotency-Key", clave())
                     .contentType("application/json").content(invalid)).andExpect(status().isBadRequest())
                     .andExpect(jsonPath("$.error").value("Datos de empresa invalidos"));
         }
+        String claveNoQuemada = clave();
         for (String rutInvalido : List.of(
                 "{\"rutEmpresa\":\"TEST-2\",\"razonSocial\":\"Empresa\"}",
                 "{\"rutEmpresa\":\"76.000.006-5\",\"razonSocial\":\"Empresa\"}",
                 "{\"rutEmpresa\":\"12.345.678\",\"razonSocial\":\"Empresa\"}",
                 "{\"rutEmpresa\":\"00.000.000-0\",\"razonSocial\":\"Empresa\"}")) {
             mvc.perform(post("/api/empresas").header("Authorization", admin)
+                    .header("Idempotency-Key", claveNoQuemada)
                     .contentType("application/json").content(rutInvalido)).andExpect(status().isBadRequest());
         }
+        // Con claves distintas y mismo RUT concurrente: una 201 y una 409
         String bodyConPuntos = "{\"rutEmpresa\":\"12.345.678-5\",\"razonSocial\":\"Empresa\"}";
         String bodyCompacto = "{\"rutEmpresa\":\"123456785\",\"razonSocial\":\"Empresa\"}";
         CountDownLatch inicio = new CountDownLatch(1);
@@ -124,11 +151,13 @@ class EmpresaHttpTest {
             var primera = executor.submit(() -> {
                 inicio.await();
                 return mvc.perform(post("/api/empresas").header("Authorization", admin)
+                        .header("Idempotency-Key", claveNoQuemada)
                         .contentType("application/json").content(bodyConPuntos)).andReturn().getResponse().getStatus();
             });
             var segunda = executor.submit(() -> {
                 inicio.await();
                 return mvc.perform(post("/api/empresas").header("Authorization", admin)
+                        .header("Idempotency-Key", clave())
                         .contentType("application/json").content(bodyCompacto)).andReturn().getResponse().getStatus();
             });
             inicio.countDown();
@@ -138,6 +167,182 @@ class EmpresaHttpTest {
         assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM empresas", Integer.class));
         assertEquals("12345678-5", jdbc.queryForObject("SELECT rut_empresa FROM empresas", String.class));
         assertTrue(jdbc.queryForObject("SELECT telefono IS NULL AND email IS NULL FROM empresas", Boolean.class));
+    }
+
+    @Test
+    void editaDesactivaReactivaYGarantizaIdempotenciaYConcurrencia() throws Exception {
+        String admin = iniciarSesion("ADMINISTRADOR");
+        String otroAdmin = iniciarSesion("ADMINISTRADOR");
+        String solicitante = iniciarSesion("SOLICITANTE");
+        String conductor = iniciarSesion("CONDUCTOR");
+
+        // Concurrencia con misma clave y mismo cuerpo: ambas 201 con mismo ID
+        String claveIgual = clave();
+        String payloadIgual = "{\"rutEmpresa\":\"76.000.006-k\",\"razonSocial\":\"Empresa Uno\",\"telefono\":\"111\",\"email\":\"uno@example.invalid\"}";
+        CountDownLatch inicioIgual = new CountDownLatch(1);
+        long idUno;
+        try (var executor = Executors.newFixedThreadPool(2)) {
+            var r1 = executor.submit(() -> {
+                inicioIgual.await();
+                return mvc.perform(post("/api/empresas").header("Authorization", admin)
+                        .header("Idempotency-Key", claveIgual)
+                        .contentType("application/json").content(payloadIgual)).andReturn().getResponse();
+            });
+            var r2 = executor.submit(() -> {
+                inicioIgual.await();
+                return mvc.perform(post("/api/empresas").header("Authorization", admin)
+                        .header("Idempotency-Key", claveIgual)
+                        .contentType("application/json").content(payloadIgual)).andReturn().getResponse();
+            });
+            inicioIgual.countDown();
+            var resp1 = r1.get(20, TimeUnit.SECONDS);
+            var resp2 = r2.get(20, TimeUnit.SECONDS);
+            assertEquals(201, resp1.getStatus());
+            assertEquals(201, resp2.getStatus());
+            assertEquals(resp1.getContentAsString(), resp2.getContentAsString());
+            idUno = json.readTree(resp1.getContentAsString()).get("idEmpresa").asLong();
+        }
+        assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM empresas", Integer.class));
+
+        // Consulta de operacion por actor y aislamiento frente a otro admin
+        mvc.perform(get("/api/empresas/operaciones").param("clave", claveIgual).header("Authorization", admin))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(jsonPath("$.estado").value("COMPLETADA"))
+                .andExpect(jsonPath("$.codigo").value(201))
+                .andExpect(jsonPath("$.resultado.idEmpresa").value(idUno));
+        mvc.perform(get("/api/empresas/operaciones").param("clave", claveIgual).header("Authorization", otroAdmin))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.estado").value("NO_DISPONIBLE"));
+        mvc.perform(get("/api/empresas/operaciones").param("clave", claveIgual).header("Authorization", solicitante))
+                .andExpect(status().isForbidden());
+        mvc.perform(get("/api/empresas/operaciones").param("clave", " ").header("Authorization", admin))
+                .andExpect(status().isBadRequest());
+
+        // Reutilizacion de clave con otro payload u otro actor -> 409
+        mvc.perform(post("/api/empresas").header("Authorization", admin).header("Idempotency-Key", claveIgual)
+                .contentType("application/json")
+                .content("{\"rutEmpresa\":\"76.123.456-0\",\"razonSocial\":\"Otra\"}"))
+                .andExpect(status().isConflict());
+        mvc.perform(post("/api/empresas").header("Authorization", otroAdmin).header("Idempotency-Key", claveIgual)
+                .contentType("application/json").content(payloadIgual))
+                .andExpect(status().isConflict());
+
+        // Crear segunda empresa
+        String dos = mvc.perform(post("/api/empresas").header("Authorization", admin).header("Idempotency-Key", clave())
+                .contentType("application/json")
+                .content("{\"rutEmpresa\":\"76.123.456-0\",\"razonSocial\":\"Empresa Dos\"}"))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+        long idDos = json.readTree(dos).get("idEmpresa").asLong();
+
+        // Permisos en PUT y PATCH
+        String edicionBody = "{\"rutEmpresa\":\"20.000.003-k\",\"razonSocial\":\"Empresa Uno Editada\",\"telefono\":\"999\",\"email\":\"edit@example.invalid\"}";
+        mvc.perform(put("/api/empresas/{id}", idUno).header("Authorization", solicitante)
+                .header("Idempotency-Key", clave()).contentType("application/json").content(edicionBody))
+                .andExpect(status().isForbidden());
+        mvc.perform(put("/api/empresas/{id}", idUno).header("Authorization", conductor)
+                .header("Idempotency-Key", clave()).contentType("application/json").content(edicionBody))
+                .andExpect(status().isForbidden());
+        mvc.perform(patch("/api/empresas/{id}/estado", idUno).header("Authorization", solicitante)
+                .header("Idempotency-Key", clave()).contentType("application/json").content("{\"activa\":false}"))
+                .andExpect(status().isForbidden());
+
+        // Edicion exitosa + idempotencia + conflicto de RUT duplicado
+        String claveEdit = clave();
+        String editada = mvc.perform(put("/api/empresas/{id}", idUno).header("Authorization", admin)
+                .header("Idempotency-Key", claveEdit).contentType("application/json").content(edicionBody))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.rutEmpresa").value("20000003-K"))
+                .andExpect(jsonPath("$.razonSocial").value("Empresa Uno Editada"))
+                .andExpect(jsonPath("$.telefono").value("999"))
+                .andExpect(jsonPath("$.email").value("edit@example.invalid"))
+                .andExpect(jsonPath("$.activa").value(true))
+                .andReturn().getResponse().getContentAsString();
+        assertEquals(editada, mvc.perform(put("/api/empresas/{id}", idUno).header("Authorization", admin)
+                .header("Idempotency-Key", claveEdit).contentType("application/json").content(edicionBody))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+        // Misma clave de edicion sobre otro ID -> 409
+        mvc.perform(put("/api/empresas/{id}", idDos).header("Authorization", admin)
+                .header("Idempotency-Key", claveEdit).contentType("application/json").content(edicionBody))
+                .andExpect(status().isConflict());
+        // Edicion con RUT ya usado por empresa Dos -> 409
+        mvc.perform(put("/api/empresas/{id}", idUno).header("Authorization", admin)
+                .header("Idempotency-Key", clave()).contentType("application/json")
+                .content("{\"rutEmpresa\":\"76.123.456-0\",\"razonSocial\":\"Choque\"}"))
+                .andExpect(status().isConflict());
+        // Edicion de empresa inexistente -> 404
+        mvc.perform(put("/api/empresas/999999").header("Authorization", admin)
+                .header("Idempotency-Key", clave()).contentType("application/json").content(edicionBody))
+                .andExpect(status().isNotFound());
+
+        // Baja logica (activa=false)
+        String claveBaja = clave();
+        mvc.perform(patch("/api/empresas/{id}/estado", idUno).header("Authorization", admin)
+                .header("Idempotency-Key", claveBaja).contentType("application/json").content("{\"activa\":false}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.activa").value(false));
+        // Replay de baja logica
+        mvc.perform(patch("/api/empresas/{id}/estado", idUno).header("Authorization", admin)
+                .header("Idempotency-Key", claveBaja).contentType("application/json").content("{\"activa\":false}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.activa").value(false));
+        // Consulta de operacion de baja
+        mvc.perform(get("/api/empresas/operaciones").param("clave", claveBaja).header("Authorization", admin))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.estado").value("COMPLETADA"))
+                .andExpect(jsonPath("$.codigo").value(200))
+                .andExpect(jsonPath("$.resultado.activa").value(false));
+
+        // Empresa inactiva no aparece por defecto, si aparece con soloActivas=false para ADMIN y da 403 a SOLICITANTE
+        mvc.perform(get("/api/empresas").header("Authorization", solicitante))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].idEmpresa").value(idDos));
+        mvc.perform(get("/api/empresas").param("soloActivas", "false").header("Authorization", solicitante))
+                .andExpect(status().isForbidden());
+        mvc.perform(get("/api/empresas").param("soloActivas", "false").header("Authorization", admin))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(2));
+        mvc.perform(get("/api/empresas/{id}", idUno).header("Authorization", admin))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.activa").value(false));
+
+        // No se puede editar una empresa inactiva -> 409
+        mvc.perform(put("/api/empresas/{id}", idUno).header("Authorization", admin)
+                .header("Idempotency-Key", clave()).contentType("application/json").content(edicionBody))
+                .andExpect(status().isConflict());
+
+        // No se puede registrar pasajero en empresa inactiva -> 409
+        jdbc.update("INSERT INTO paises (nombre_pais) VALUES ('Pais baja')");
+        jdbc.update("INSERT INTO tipos_documento (codigo_tipo) VALUES ('DOC_BAJA')");
+        long paisId = jdbc.queryForObject("SELECT id_pais FROM paises WHERE nombre_pais = 'Pais baja'", Long.class);
+        long tipoId = jdbc.queryForObject("SELECT id_tipo_documento FROM tipos_documento WHERE codigo_tipo = 'DOC_BAJA'", Long.class);
+        mvc.perform(post("/api/pasajeros").header("Authorization", admin).contentType("application/json").content("""
+                {"nombreCompleto":"Pasajero Inactivo","paisDocumentoId":%d,"tipoDocumentoId":%d,
+                 "numeroDocumento":"999","email":"inact@example.invalid","telefono":"123","empresaId":%d}
+                """.formatted(paisId, tipoId, idUno)))
+                .andExpect(status().isConflict());
+
+        // Reactivacion (activa=true) vuelve a mostrarla y permite editar
+        mvc.perform(patch("/api/empresas/{id}/estado", idUno).header("Authorization", admin)
+                .header("Idempotency-Key", clave()).contentType("application/json").content("{\"activa\":true}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.activa").value(true));
+        mvc.perform(get("/api/empresas").header("Authorization", solicitante))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(2));
+        mvc.perform(put("/api/empresas/{id}", idUno).header("Authorization", admin)
+                .header("Idempotency-Key", clave()).contentType("application/json").content(edicionBody))
+                .andExpect(status().isOk());
+
+        // Clave expirada devuelve NO_DISPONIBLE en consulta y 409 al reintentar
+        jdbc.update("UPDATE operaciones_empresa SET expira_en = creado_en WHERE clave = ?", claveBaja);
+        mvc.perform(get("/api/empresas/operaciones").param("clave", claveBaja).header("Authorization", admin))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.estado").value("NO_DISPONIBLE"));
+        mvc.perform(patch("/api/empresas/{id}/estado", idUno).header("Authorization", admin)
+                .header("Idempotency-Key", claveBaja).contentType("application/json").content("{\"activa\":false}"))
+                .andExpect(status().isConflict());
     }
 
     @Test
@@ -152,6 +357,7 @@ class EmpresaHttpTest {
                 "{\"rutEmpresa\":\"20.000.003-k\",\"razonSocial\":\"Comercial Sur\",\"telefono\":\"333\",\"email\":\"c@example.invalid\"}",
                 "{\"rutEmpresa\":\"11.111.111-1\",\"razonSocial\":\"Distribuidora Norte\",\"telefono\":\"444\",\"email\":\"d@example.invalid\"}")) {
             mvc.perform(post("/api/empresas").header("Authorization", admin)
+                    .header("Idempotency-Key", clave())
                     .contentType("application/json").content(payload)).andExpect(status().isCreated());
         }
 
@@ -346,6 +552,10 @@ class EmpresaHttpTest {
         mvc.perform(post("/internal/pasajeros/validar").header("X-Belmonte-Internal-Secret", "test-internal-secret")
                 .contentType("application/json").content("{\"ids\":[" + cincuenta + "]}"))
                 .andExpect(status().isNotFound());
+    }
+
+    private String clave() {
+        return "emp-" + UUID.randomUUID();
     }
 
     private String iniciarSesion(String rol) throws Exception {
