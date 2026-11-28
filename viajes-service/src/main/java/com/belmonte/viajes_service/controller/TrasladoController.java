@@ -3,6 +3,7 @@ package com.belmonte.viajes_service.controller;
 import com.belmonte.viajes_service.dto.AsignacionRequest;
 import com.belmonte.viajes_service.dto.CancelacionRequest;
 import com.belmonte.viajes_service.dto.EstadoRequest;
+import com.belmonte.viajes_service.dto.EditarTrasladoRequest;
 import com.belmonte.viajes_service.dto.TrasladoRequest;
 import com.belmonte.viajes_service.dto.TrasladoResponse;
 import com.belmonte.viajes_service.service.TrasladoService;
@@ -182,6 +183,21 @@ public class TrasladoController {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Solo administradores pueden consultar");
         }
         return asignaciones.consultar(clave, usuarioId(authorization));
+    }
+
+    @PatchMapping("/{id}/ruta")
+    public TrasladoResponse editarRuta(
+            @PathVariable Long id,
+            @Valid @RequestBody EditarTrasladoRequest request,
+            @RequestHeader(value = "Authorization", required = false) String authorization) {
+        if (!hasRole("ADMINISTRADOR")) {
+            throw new ResponseStatusException(
+                    HttpStatus.FORBIDDEN,
+                    "Solo administradores pueden editar la ruta");
+        }
+        Long usuarioId = usuarioId(authorization);
+        var traslado = trasladoService.editar(id, request, usuarioId);
+        return TrasladoResponse.from(traslado, trasladoService.estadoActual(traslado));
     }
 
     @PatchMapping("/{id}/estado")

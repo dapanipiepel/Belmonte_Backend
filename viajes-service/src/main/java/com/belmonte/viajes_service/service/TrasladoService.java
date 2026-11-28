@@ -3,6 +3,7 @@ package com.belmonte.viajes_service.service;
 import com.belmonte.viajes_service.dto.AsignacionRequest;
 import com.belmonte.viajes_service.dto.CancelacionRequest;
 import com.belmonte.viajes_service.dto.EstadoRequest;
+import com.belmonte.viajes_service.dto.EditarTrasladoRequest;
 import com.belmonte.viajes_service.dto.TrasladoRequest;
 import com.belmonte.viajes_service.dto.UbicacionRequest;
 import com.belmonte.viajes_service.model.EstadoTraslado;
@@ -153,11 +154,59 @@ public class TrasladoService {
             verificarRecursosEnCurso(request.conductorId(), request.vehiculoId(), trasladoId);
         }
 
+        Long conductorAnterior = traslado.getConductorId();
+        Long vehiculoAnterior = traslado.getVehiculoId();
         traslado.asignar(request.conductorId(), request.vehiculoId());
         traslado = trasladoRepository.saveAndFlush(traslado);
+        String motivo = construirMotivoReasignacion(
+                conductorAnterior, vehiculoAnterior,
+                request.conductorId(), request.vehiculoId(),
+                request.motivo());
         registrarEstado(
                 traslado, "EN_CURSO".equals(estado) ? "EN_CURSO" : "ASIGNADO", actorId,
-                "PENDIENTE".equals(estado) ? null : "Reasignacion");
+                "PENDIENTE".equals(estado) ? null : motivo);
+        return traslado;
+    }
+
+    @Transactional
+    public Traslado editar(Long trasladoId, EditarTrasladoRequest request, Long actorId) {
+        Traslado traslado = trasladoRepository.findById(trasladoId)
+                .orElseThrow(() -> new ResponseStatusException(
+                        HttpStatus.NOT_FOUND, "Traslado no encontrado"));
+        String estado = estadoActual(traslado);
+        if (!List.of("PENDIENTE", "ASIGNADO").contains(estado)) {
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT,
+                    "Solo se puede editar la ruta de traslados pendientes o asignados");
+        }
+
+        validarHorario(request.fechaHoraViaje(), request.fechaHoraTerminoEstimado());
+        validarCoordenadas(request.origen());
+        validarCoordenadas(request.destino());
+        if (request.origen().comunaId().equals(request.destino().comunaId())
+                && request.origen().direccion().equalsIgnoreCase(request.destino().direccion())) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST, "Origen y destino deben ser diferentes");
+        }
+
+        if (traslado.getConductorId() != null && traslado.getVehiculoId() != null) {
+            OffsetDateTime inicio = request.fechaHoraViaje().withOffsetSameInstant(ZoneOffset.UTC);
+            OffsetDateTime termino = request.fechaHoraTerminoEstimado()
+                    .withOffsetSameInstant(ZoneOffset.UTC).plus(SEPARACION);
+            verificarSolapamientos(
+                    traslado.getConductorId(), traslado.getVehiculoId(),
+                    trasladoId, inicio, termino);
+        }
+
+        Ubicacion origen = ubicacionRepository.save(crearUbicacion(request.origen()));
+        Ubicacion destino = ubicacionRepository.save(crearUbicacion(request.destino()));
+        traslado.cambiarRuta(origen, destino,
+                request.fechaHoraViaje(), request.fechaHoraTerminoEstimado());
+        traslado = trasladoRepository.saveAndFlush(traslado);
+        registrarEstado(traslado, estado, actorId,
+                request.motivo() == null || request.motivo().isBlank()
+                        ? "Edicion de ruta y horario"
+                        : "Edicion de ruta y horario: " + request.motivo().trim());
         return traslado;
     }
 
@@ -284,6 +333,17 @@ public class TrasladoService {
                         "Estado no configurado: " + codigo));
         historialRepository.save(new HistorialEstado(
                 traslado, estado, actorId, motivo));
+    }
+
+    private String construirMotivoReasignacion(
+            Long conductorAnterior, Long vehiculoAnterior,
+            Long conductorNuevo, Long vehiculoNuevo, String motivo) {
+        String detalle = motivo == null || motivo.isBlank()
+                ? "Reasignacion"
+                : "Reasignacion: " + motivo.trim();
+        return detalle
+                + "; conductor=" + conductorAnterior + "->" + conductorNuevo
+                + "; vehiculo=" + vehiculoAnterior + "->" + vehiculoNuevo;
     }
 
     private boolean transicionPermitida(String actual, String nuevo) {

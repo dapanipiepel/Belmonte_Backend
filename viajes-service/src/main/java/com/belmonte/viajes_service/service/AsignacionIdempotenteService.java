@@ -73,7 +73,9 @@ public class AsignacionIdempotenteService {
 
     private String huella(Long trasladoId, AsignacionRequest request) {
         try {
-            String datos = trasladoId + ":" + request.conductorId() + ":" + request.vehiculoId();
+            String motivo = request.motivo() == null ? "" : request.motivo().trim();
+            String datos = trasladoId + ":" + request.conductorId() + ":"
+                    + request.vehiculoId() + ":" + motivo;
             return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
                     .digest(datos.getBytes(StandardCharsets.UTF_8)));
         } catch (NoSuchAlgorithmException exception) {
