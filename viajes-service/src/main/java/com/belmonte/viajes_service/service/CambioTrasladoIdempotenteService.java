@@ -72,9 +72,7 @@ public class CambioTrasladoIdempotenteService {
     }
 
     private void validarMotivo(String motivo) {
-        if (motivo != null && motivo.getBytes(StandardCharsets.UTF_8).length > 500) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Motivo excede 500 bytes UTF-8");
-        }
+        MotivoValidacion.validar(motivo);
     }
 
     private String huella(CambioTrasladoTransacciones.Intencion intencion) {

@@ -72,7 +72,7 @@ public class ValidacionRecursosClient {
         }
     }
 
-    private void validarComuna(Long id) {
+    public void validarComuna(Long id) {
         JsonNode comuna = consultar(usuariosUri + "/internal/comunas/" + id, "Comuna");
         validarId(comuna, "idComuna", id);
     }

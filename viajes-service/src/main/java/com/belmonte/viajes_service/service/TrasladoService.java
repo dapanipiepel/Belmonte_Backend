@@ -4,6 +4,7 @@ import com.belmonte.viajes_service.dto.AsignacionRequest;
 import com.belmonte.viajes_service.dto.CancelacionRequest;
 import com.belmonte.viajes_service.dto.EstadoRequest;
 import com.belmonte.viajes_service.dto.EditarTrasladoRequest;
+import com.belmonte.viajes_service.dto.HistorialTrasladoResponse;
 import com.belmonte.viajes_service.dto.TrasladoRequest;
 import com.belmonte.viajes_service.dto.UbicacionRequest;
 import com.belmonte.viajes_service.model.EstadoTraslado;
@@ -122,6 +123,22 @@ public class TrasladoService {
                 .orElse("PENDIENTE");
     }
 
+    public List<HistorialTrasladoResponse> historial(Long trasladoId) {
+        if (!trasladoRepository.existsById(trasladoId)) {
+            throw new ResponseStatusException(
+                    HttpStatus.NOT_FOUND, "Traslado no encontrado");
+        }
+        return historialRepository
+                .findByTraslado_IdOrderByFechaCambioDescIdDesc(trasladoId)
+                .stream()
+                .sorted(java.util.Comparator.comparing(HistorialEstado::getFechaCambio,
+                                java.util.Comparator.nullsLast(java.util.Comparator.naturalOrder()))
+                        .thenComparing(HistorialEstado::getId,
+                                java.util.Comparator.nullsLast(java.util.Comparator.naturalOrder())))
+                .map(HistorialTrasladoResponse::from)
+                .toList();
+    }
+
     public Traslado asignar(Long trasladoId, AsignacionRequest request, Long actorId,
                             String barreraConductor, String barreraVehiculo) {
         bloquearOperaciones();
@@ -196,6 +213,11 @@ public class TrasladoService {
             verificarSolapamientos(
                     traslado.getConductorId(), traslado.getVehiculoId(),
                     trasladoId, inicio, termino);
+            verificarInicioMientrasRecursoEnCurso(
+                    traslado.getConductorId(),
+                    traslado.getVehiculoId(),
+                    trasladoId,
+                    request.fechaHoraViaje());
         }
 
         Ubicacion origen = ubicacionRepository.save(crearUbicacion(request.origen()));
@@ -322,6 +344,24 @@ public class TrasladoService {
                 .anyMatch(t -> !t.getId().equals(trasladoId) && "EN_CURSO".equals(estadoActual(t)));
         if (ocupado) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Hay un viaje en curso con esos recursos");
+        }
+    }
+
+    private void verificarInicioMientrasRecursoEnCurso(
+            Long conductorId, Long vehiculoId, Long trasladoId,
+            OffsetDateTime nuevoInicio) {
+        boolean ocupado = trasladoRepository.findByConductorId(conductorId).stream()
+                .anyMatch(t -> !t.getId().equals(trasladoId)
+                        && "EN_CURSO".equals(estadoActual(t))
+                        && !nuevoInicio.isBefore(t.getFechaHoraViaje()))
+                || trasladoRepository.findByVehiculoId(vehiculoId).stream()
+                .anyMatch(t -> !t.getId().equals(trasladoId)
+                        && "EN_CURSO".equals(estadoActual(t))
+                        && !nuevoInicio.isBefore(t.getFechaHoraViaje()));
+        if (ocupado) {
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT,
+                    "No puede iniciarse un viaje mientras otro traslado esta EN_CURSO");
         }
     }
 

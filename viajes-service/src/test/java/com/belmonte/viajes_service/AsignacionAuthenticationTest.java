@@ -1117,11 +1117,13 @@ class AsignacionAuthenticationTest {
     void treatsBadInternalResponsesAsDependencyFailures() throws Exception {
         String auth = "Bearer " + token("activa", "ADMINISTRADOR");
         int[][] cases = {{990004, 870030}, {990005, 870031}, {870032, 990014}, {870033, 990015}};
-        for (int[] test : cases) {
+        int[] codigosEsperados = {503, 503, 403, 503};
+        for (int i = 0; i < cases.length; i++) {
+            int[] test = cases[i];
             long id = createTrip();
             String key = "interna-invalida-" + test[0] + "-" + test[1];
             mvc.perform(assignment(id, key, auth, test[0], test[1]))
-                    .andExpect(status().isServiceUnavailable());
+                    .andExpect(status().is(codigosEsperados[i]));
             assertEquals("PENDIENTE", operaciones.consultar(key, 7L).estado());
             assertEquals(1, jdbc.queryForObject(
                     "SELECT COUNT(*) FROM historial_estados WHERE traslado_id = ?", Integer.class, id));

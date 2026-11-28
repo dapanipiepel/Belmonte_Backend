@@ -6,6 +6,7 @@ import com.belmonte.viajes_service.dto.EstadoRequest;
 import com.belmonte.viajes_service.dto.EditarTrasladoRequest;
 import com.belmonte.viajes_service.dto.TrasladoRequest;
 import com.belmonte.viajes_service.dto.TrasladoResponse;
+import com.belmonte.viajes_service.dto.HistorialTrasladoResponse;
 import com.belmonte.viajes_service.service.TrasladoService;
 import com.belmonte.viajes_service.service.AsignacionIdempotenteService;
 import com.belmonte.viajes_service.service.AsignacionOperacionTransacciones;
@@ -13,6 +14,8 @@ import com.belmonte.viajes_service.service.CreacionIdempotenteService;
 import com.belmonte.viajes_service.service.CreacionOperacionTransacciones;
 import com.belmonte.viajes_service.service.CambioTrasladoIdempotenteService;
 import com.belmonte.viajes_service.service.CambioTrasladoTransacciones;
+import com.belmonte.viajes_service.service.EdicionIdempotenteService;
+import com.belmonte.viajes_service.service.EdicionOperacionTransacciones;
 import com.belmonte.viajes_service.security.IdentidadSesion;
 import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.Jwts;
@@ -55,17 +58,20 @@ public class TrasladoController {
     private final AsignacionIdempotenteService asignaciones;
     private final CreacionIdempotenteService creaciones;
     private final CambioTrasladoIdempotenteService cambios;
+    private final EdicionIdempotenteService ediciones;
     private final SecretKey key;
 
     public TrasladoController(TrasladoService trasladoService,
                               AsignacionIdempotenteService asignaciones,
                               CreacionIdempotenteService creaciones,
                               CambioTrasladoIdempotenteService cambios,
+                              EdicionIdempotenteService ediciones,
                               @Value("${jwt.secret}") String secret) {
         this.trasladoService = trasladoService;
         this.asignaciones = asignaciones;
         this.creaciones = creaciones;
         this.cambios = cambios;
+        this.ediciones = ediciones;
         try {
             byte[] keyBytes = MessageDigest.getInstance("SHA-256")
                     .digest(secret.getBytes(StandardCharsets.UTF_8));
@@ -152,6 +158,24 @@ public class TrasladoController {
                 traslado, trasladoService.estadoActual(traslado));
     }
 
+    @GetMapping("/{id}/historial")
+    public List<HistorialTrasladoResponse> historial(
+            @PathVariable Long id,
+            @RequestHeader(value = "Authorization", required = false) String authorization) {
+        Long usuarioId = usuarioId(authorization);
+        var traslado = trasladoService.buscar(id)
+                .orElseThrow(() -> new ResponseStatusException(
+                        HttpStatus.NOT_FOUND, "Traslado no encontrado"));
+        if (!hasRole("ADMINISTRADOR")
+                && !traslado.getSolicitanteId().equals(usuarioId)
+                && !usuarioId.equals(traslado.getConductorId())) {
+            throw new ResponseStatusException(
+                    HttpStatus.FORBIDDEN,
+                    "Sin permiso para consultar el historial");
+        }
+        return trasladoService.historial(id);
+    }
+
     @PutMapping("/{id}/asignar")
     public ResponseEntity<String> asignar(
             @PathVariable Long id,
@@ -186,18 +210,41 @@ public class TrasladoController {
     }
 
     @PatchMapping("/{id}/ruta")
-    public TrasladoResponse editarRuta(
+    public ResponseEntity<String> editarRuta(
             @PathVariable Long id,
             @Valid @RequestBody EditarTrasladoRequest request,
-            @RequestHeader(value = "Authorization", required = false) String authorization) {
+            @RequestHeader(value = "Authorization", required = false) String authorization,
+            @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey) {
         if (!hasRole("ADMINISTRADOR")) {
             throw new ResponseStatusException(
                     HttpStatus.FORBIDDEN,
                     "Solo administradores pueden editar la ruta");
         }
         Long usuarioId = usuarioId(authorization);
-        var traslado = trasladoService.editar(id, request, usuarioId);
-        return TrasladoResponse.from(traslado, trasladoService.estadoActual(traslado));
+        Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
+        if (authentication == null || !(authentication.getDetails() instanceof IdentidadSesion identidad)
+                || identidad.sesionId() == null || identidad.sesionId().isBlank()) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Sesion invalida");
+        }
+        var resultado = ediciones.editar(
+                idempotencyKey, usuarioId, identidad.sesionId(),
+                id, request, identidad.jwtExpiraEn());
+        return ResponseEntity.status(resultado.codigo())
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(resultado.cuerpo());
+    }
+
+    @GetMapping("/operaciones/edicion")
+    public ResponseEntity<EdicionOperacionTransacciones.Consulta> consultarEdicion(
+            @RequestParam("clave") String clave,
+            @RequestHeader(value = "Authorization", required = false) String authorization) {
+        if (!hasRole("ADMINISTRADOR")) {
+            throw new ResponseStatusException(
+                    HttpStatus.FORBIDDEN,
+                    "Solo administradores pueden consultar");
+        }
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                .body(ediciones.consultar(clave, usuarioId(authorization)));
     }
 
     @PatchMapping("/{id}/estado")
