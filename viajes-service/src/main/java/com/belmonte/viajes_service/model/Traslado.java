@@ -105,10 +105,12 @@ public class Traslado {
 
     public void cambiarRuta(Ubicacion origen, Ubicacion destino,
                             OffsetDateTime fechaHoraViaje,
-                            OffsetDateTime fechaHoraTerminoEstimado) {
+                            OffsetDateTime fechaHoraTerminoEstimado,
+                            String numeroVuelo) {
         this.origen = origen;
         this.destino = destino;
         this.fechaHoraViaje = fechaHoraViaje;
         this.fechaHoraTerminoEstimado = fechaHoraTerminoEstimado;
+        this.numeroVuelo = numeroVuelo;
     }
 }

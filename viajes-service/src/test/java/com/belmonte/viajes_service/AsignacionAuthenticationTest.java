@@ -772,10 +772,14 @@ class AsignacionAuthenticationTest {
                     respuestas.get(2).body());
             assertEquals(respuestas.getFirst().body(),
                     respuestas.get(3).body());
+            assertEquals("LA123", json.readTree(respuestas.getFirst().body()).get("numeroVuelo").asText());
         } finally {
             simultaneousSessions = null;
         }
 
+        assertEquals("LA123", jdbc.queryForObject(
+                "SELECT numero_vuelo FROM traslados WHERE id_traslado = ?",
+                String.class, id));
         assertEquals(historialAntes + 1, jdbc.queryForObject(
                 "SELECT COUNT(*) FROM historial_estados WHERE traslado_id = ?",
                 Integer.class, id));
@@ -785,6 +789,53 @@ class AsignacionAuthenticationTest {
         assertEquals("COMPLETADA", jdbc.queryForObject(
                 "SELECT estado_operacion FROM operaciones_traslados WHERE clave = ?",
                 String.class, clave));
+        assertNull(jdbc.queryForObject(
+                "SELECT sesion_original FROM operaciones_traslados WHERE clave = ?",
+                String.class, clave));
+    }
+
+    @Test
+    void editionCanClearFlightNumberWhenNullOrBlank() throws Exception {
+        long id = createTrip();
+        String authorization = "Bearer " + token("activa", "ADMINISTRADOR");
+        String bodyConVuelo = """
+                {
+                  "origen":{"comunaId":1,"direccion":"Origen 1"},
+                  "destino":{"comunaId":2,"direccion":"Destino 1"},
+                  "fechaHoraViaje":"2026-12-01T12:00:00-03:00",
+                  "fechaHoraTerminoEstimado":"2026-12-01T13:00:00-03:00",
+                  "numeroVuelo":"  LA777  ",
+                  "motivo":"Agregar vuelo"
+                }
+                """;
+        mvc.perform(patch("/api/traslados/{id}/ruta", id)
+                        .header("Authorization", authorization)
+                        .header("Idempotency-Key", UUID.randomUUID().toString())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(bodyConVuelo))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.numeroVuelo").value("LA777"));
+
+        String bodySinVuelo = """
+                {
+                  "origen":{"comunaId":1,"direccion":"Origen 2"},
+                  "destino":{"comunaId":2,"direccion":"Destino 2"},
+                  "fechaHoraViaje":"2026-12-01T14:00:00-03:00",
+                  "fechaHoraTerminoEstimado":"2026-12-01T15:00:00-03:00",
+                  "numeroVuelo":null,
+                  "motivo":"Quitar vuelo"
+                }
+                """;
+        mvc.perform(patch("/api/traslados/{id}/ruta", id)
+                        .header("Authorization", authorization)
+                        .header("Idempotency-Key", UUID.randomUUID().toString())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(bodySinVuelo))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.numeroVuelo").doesNotExist());
+        assertNull(jdbc.queryForObject(
+                "SELECT numero_vuelo FROM traslados WHERE id_traslado = ?",
+                String.class, id));
     }
 
     @Test

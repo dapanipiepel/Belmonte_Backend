@@ -1,6 +1,7 @@
 package com.belmonte.viajes_service;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import com.belmonte.viajes_service.dto.TrasladoRequest;
@@ -212,6 +213,58 @@ class TrasladoServiceTest {
                 ResponseStatusException.class,
                 () -> service.editar(10L, request, 99L));
         assertEquals(409, error.getStatusCode().value());
+    }
+
+    @Test
+    void editingUpdatesAndClearsNormalizedFlightNumber() throws Exception {
+        TrasladoRepository traslados = mock(TrasladoRepository.class);
+        UbicacionRepository ubicaciones = mock(UbicacionRepository.class);
+        EstadoTrasladoRepository estados = mock(EstadoTrasladoRepository.class);
+        HistorialEstadoRepository historial = mock(HistorialEstadoRepository.class);
+        BarreraRecursoRepository barreras = mock(BarreraRecursoRepository.class);
+
+        Traslado traslado = new Traslado(
+                1L,
+                new com.belmonte.viajes_service.model.Ubicacion(1L, "Origen", null, null),
+                new com.belmonte.viajes_service.model.Ubicacion(2L, "Destino", null, null),
+                OffsetDateTime.parse("2026-12-01T10:00:00-03:00"),
+                OffsetDateTime.parse("2026-12-01T11:00:00-03:00"),
+                "LA100",
+                Set.of(101L));
+        var idField = Traslado.class.getDeclaredField("id");
+        idField.setAccessible(true);
+        idField.set(traslado, 10L);
+
+        EstadoTraslado pendiente = new EstadoTraslado("PENDIENTE", "Pendiente");
+        when(traslados.findById(10L)).thenReturn(java.util.Optional.of(traslado));
+        when(ubicaciones.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
+        when(traslados.saveAndFlush(any())).thenAnswer(invocation -> invocation.getArgument(0));
+        when(historial.findByTraslado_IdOrderByFechaCambioDescIdDesc(10L))
+                .thenReturn(java.util.List.of(new HistorialEstado(traslado, pendiente, 1L, null)));
+        when(estados.findByCodigo("PENDIENTE")).thenReturn(java.util.Optional.of(pendiente));
+
+        TrasladoService service = new TrasladoService(
+                traslados, ubicaciones, estados, historial, barreras);
+
+        EditarTrasladoRequest conVuelo = new EditarTrasladoRequest(
+                new UbicacionRequest(1L, "Origen nuevo", null, null),
+                new UbicacionRequest(2L, "Destino nuevo", null, null),
+                OffsetDateTime.parse("2026-12-01T12:00:00-03:00"),
+                OffsetDateTime.parse("2026-12-01T13:00:00-03:00"),
+                "  LA456  ",
+                "Actualizacion de vuelo");
+        Traslado actualizado = service.editar(10L, conVuelo, 99L);
+        assertEquals("LA456", actualizado.getNumeroVuelo());
+
+        EditarTrasladoRequest sinVuelo = new EditarTrasladoRequest(
+                new UbicacionRequest(1L, "Origen final", null, null),
+                new UbicacionRequest(2L, "Destino final", null, null),
+                OffsetDateTime.parse("2026-12-01T14:00:00-03:00"),
+                OffsetDateTime.parse("2026-12-01T15:00:00-03:00"),
+                "   ",
+                "Quitar vuelo");
+        Traslado limpiado = service.editar(10L, sinVuelo, 99L);
+        assertNull(limpiado.getNumeroVuelo());
     }
 
     @Test

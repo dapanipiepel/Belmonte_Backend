@@ -223,7 +223,8 @@ public class TrasladoService {
         Ubicacion origen = ubicacionRepository.save(crearUbicacion(request.origen()));
         Ubicacion destino = ubicacionRepository.save(crearUbicacion(request.destino()));
         traslado.cambiarRuta(origen, destino,
-                request.fechaHoraViaje(), request.fechaHoraTerminoEstimado());
+                request.fechaHoraViaje(), request.fechaHoraTerminoEstimado(),
+                normalizarNumeroVuelo(request.numeroVuelo()));
         traslado = trasladoRepository.saveAndFlush(traslado);
         registrarEstado(traslado, estado, actorId,
                 request.motivo() == null || request.motivo().isBlank()
@@ -281,6 +282,13 @@ public class TrasladoService {
         registrarEstado(
                 traslado, "CANCELADO", actorId, request.motivo());
         return traslado;
+    }
+
+    private String normalizarNumeroVuelo(String numeroVuelo) {
+        if (numeroVuelo == null || numeroVuelo.isBlank()) {
+            return null;
+        }
+        return numeroVuelo.trim();
     }
 
     private Ubicacion crearUbicacion(UbicacionRequest request) {

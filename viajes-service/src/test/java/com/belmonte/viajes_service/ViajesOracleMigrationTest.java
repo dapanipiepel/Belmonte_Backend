@@ -32,9 +32,11 @@ import com.belmonte.viajes_service.service.AsignacionIdempotenteService;
 import com.belmonte.viajes_service.service.BarreraRecursoService;
 import com.belmonte.viajes_service.service.CreacionIdempotenteService;
 import com.belmonte.viajes_service.service.CambioTrasladoIdempotenteService;
+import com.belmonte.viajes_service.service.EdicionIdempotenteService;
 import com.belmonte.viajes_service.service.TrasladoService;
 import com.belmonte.viajes_service.dto.AsignacionRequest;
 import com.belmonte.viajes_service.dto.CancelacionRequest;
+import com.belmonte.viajes_service.dto.EditarTrasladoRequest;
 import com.belmonte.viajes_service.dto.EstadoRequest;
 import com.belmonte.viajes_service.dto.TrasladoRequest;
 import com.belmonte.viajes_service.dto.UbicacionRequest;
@@ -128,10 +130,11 @@ class ViajesOracleMigrationTest {
                 Flyway flyway = Flyway.configure().dataSource(url, username, password).load();
                 assertEquals(0, flyway.migrate().migrationsExecuted);
                 assertTrue(flyway.validateWithResult().validationSuccessful);
-                assertEquals("7", flyway.info().current().getVersion().getVersion());
+                assertEquals("8", flyway.info().current().getVersion().getVersion());
                 verifyConstraints(url, username, password);
                 verifyRepositories(context, url, username, password);
                 verifyConcurrentCreation(context);
+                verifyIdempotentEdition(context);
                 verifyIdempotentTripChanges(context);
                 verifyAssignmentOperation(context, url, username, password);
                 verifyConcurrentAssignments(context);
@@ -141,6 +144,45 @@ class ViajesOracleMigrationTest {
         } finally {
             resources.stop(0);
         }
+    }
+
+    private void verifyIdempotentEdition(ConfigurableApplicationContext context) throws Exception {
+        var creations = context.getBean(CreacionIdempotenteService.class);
+        var editions = context.getBean(EdicionIdempotenteService.class);
+        var json = context.getBean(tools.jackson.databind.ObjectMapper.class);
+        var jdbc = context.getBean(JdbcTemplate.class);
+        var expira = OffsetDateTime.now().plusMinutes(10);
+        var createRequest = new TrasladoRequest(
+                new UbicacionRequest(1L, "Origen edicion", null, null),
+                new UbicacionRequest(2L, "Destino edicion", null, null),
+                OffsetDateTime.parse("2026-12-02T10:00:00-03:00"),
+                OffsetDateTime.parse("2026-12-02T11:00:00-03:00"),
+                "LA100",
+                Set.of(11L));
+        long id = json.readTree(creations.crear(
+                UUID.randomUUID().toString(), 7L, "activa", expira, createRequest).cuerpo()).get("id").asLong();
+
+        String clave = UUID.randomUUID().toString();
+        var editRequest = new EditarTrasladoRequest(
+                new UbicacionRequest(1L, "Origen editado", null, null),
+                new UbicacionRequest(2L, "Destino editado", null, null),
+                OffsetDateTime.parse("2026-12-02T12:00:00-03:00"),
+                OffsetDateTime.parse("2026-12-02T13:00:00-03:00"),
+                " LA800 ",
+                "Cambio de vuelo");
+        var resultado = editions.editar(clave, 7L, "activa", id, editRequest, expira);
+        assertEquals(200, resultado.codigo());
+        assertEquals("LA800", json.readTree(resultado.cuerpo()).get("numeroVuelo").asText());
+        assertEquals("LA800", jdbc.queryForObject(
+                "SELECT numero_vuelo FROM traslados WHERE id_traslado = ?", String.class, id));
+        assertEquals("COMPLETADA", jdbc.queryForObject(
+                "SELECT estado_operacion FROM operaciones_traslados WHERE clave = ?", String.class, clave));
+        assertNull(jdbc.queryForObject(
+                "SELECT sesion_original FROM operaciones_traslados WHERE clave = ?", String.class, clave));
+        assertNull(jdbc.queryForObject(
+                "SELECT jwt_original_expira_en FROM operaciones_traslados WHERE clave = ?", OffsetDateTime.class, clave));
+        assertEquals(resultado, editions.editar(clave, 7L, "activa", id, editRequest, expira));
+        assertEquals("COMPLETADA", editions.consultar(clave, 7L).estado());
     }
 
     private void verifyIdempotentTripChanges(ConfigurableApplicationContext context) throws Exception {
@@ -457,6 +499,16 @@ class ViajesOracleMigrationTest {
             assertEquals(2290, assertThrows(SQLException.class, () -> statement.executeUpdate(
                     "INSERT INTO operaciones_traslados (clave, operacion, respuesta_codigo, sesion_original) "
                     + "VALUES ('creacion-sin-estado', 'crear', 102, 'sesion')")).getErrorCode());
+            statement.executeUpdate("INSERT INTO operaciones_traslados "
+                    + "(clave, operacion, respuesta_codigo, estado_operacion, sesion_original) "
+                    + "VALUES ('edicion-pendiente', 'edicion', 102, 'PENDIENTE', 'sesion')");
+            assertEquals(2290, assertThrows(SQLException.class, () -> statement.executeUpdate(
+                    "INSERT INTO operaciones_traslados "
+                    + "(clave, operacion, respuesta_codigo, estado_operacion, sesion_original) "
+                    + "VALUES ('edicion-invalida', 'edicion', 200, 'COMPLETADA', 'sesion')")).getErrorCode());
+            assertEquals(2290, assertThrows(SQLException.class, () -> statement.executeUpdate(
+                    "INSERT INTO operaciones_traslados (clave, operacion, respuesta_codigo, sesion_original) "
+                    + "VALUES ('edicion-sin-estado', 'edicion', 102, 'sesion')")).getErrorCode());
             try (ResultSet result = statement.executeQuery("SELECT codigo_estado FROM estados_traslado ORDER BY codigo_estado")) {
                 List<String> estados = new ArrayList<>();
                 while (result.next()) {
