@@ -1,6 +1,7 @@
 package com.belmonte.usuarios_service;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
@@ -15,6 +16,7 @@ import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import com.belmonte.usuarios_service.service.EmpresaOperacionTransacciones;
 import com.belmonte.usuarios_service.service.JwtService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -37,6 +39,7 @@ class EmpresaHttpTest {
     @Autowired private MockMvc mvc;
     @Autowired private ObjectMapper json;
     @Autowired private JwtService jwt;
+    @Autowired private EmpresaOperacionTransacciones transaccionesEmpresas;
 
     @BeforeEach
     void limpiar() {
@@ -336,8 +339,13 @@ class EmpresaHttpTest {
                 .header("Idempotency-Key", clave()).contentType("application/json").content(edicionBody))
                 .andExpect(status().isOk());
 
-        // Clave expirada devuelve NO_DISPONIBLE en consulta y 409 al reintentar
+        // Clave expirada: limpieza programada borra respuesta, consulta da NO_DISPONIBLE y reintento da 409
         jdbc.update("UPDATE operaciones_empresa SET expira_en = creado_en WHERE clave = ?", claveBaja);
+        transaccionesEmpresas.limpiarRespuestasExpiradas();
+        assertEquals("EXPIRADA", jdbc.queryForObject(
+                "SELECT estado FROM operaciones_empresa WHERE clave = ?", String.class, claveBaja));
+        assertNull(jdbc.queryForObject(
+                "SELECT respuesta_json FROM operaciones_empresa WHERE clave = ?", String.class, claveBaja));
         mvc.perform(get("/api/empresas/operaciones").param("clave", claveBaja).header("Authorization", admin))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.estado").value("NO_DISPONIBLE"));

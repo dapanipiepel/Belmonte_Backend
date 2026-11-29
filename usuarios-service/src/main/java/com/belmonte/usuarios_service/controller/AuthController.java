@@ -69,7 +69,7 @@ public class AuthController {
 
     @PostMapping("/renovar")
     public ResponseEntity<Map<String, Object>> renovar(Authentication authentication) {
-        IdentidadSesion actor = extraerIdentidad(authentication);
+        IdentidadSesion actor = IdentidadSesion.desde(authentication);
         try {
             return ResponseEntity.ok()
                     .cacheControl(CacheControl.noStore())
@@ -82,7 +82,7 @@ public class AuthController {
 
     @GetMapping("/sesiones")
     public ResponseEntity<Map<String, Object>> listarSesiones(Authentication authentication) {
-        IdentidadSesion actor = extraerIdentidad(authentication);
+        IdentidadSesion actor = IdentidadSesion.desde(authentication);
         var sesiones = usuarioService.listarSesionesPropias(actor);
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.noStore())
@@ -93,7 +93,7 @@ public class AuthController {
 
     @PostMapping("/sesiones/revocar-otras")
     public ResponseEntity<Map<String, Object>> revocarOtrasSesiones(Authentication authentication) {
-        IdentidadSesion actor = extraerIdentidad(authentication);
+        IdentidadSesion actor = IdentidadSesion.desde(authentication);
         int revocadas = usuarioService.revocarOtrasSesiones(actor);
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.noStore())
@@ -106,7 +106,7 @@ public class AuthController {
     public ResponseEntity<Map<String, Object>> revocarSesionPropia(
             @PathVariable String sesionId,
             Authentication authentication) {
-        IdentidadSesion actor = extraerIdentidad(authentication);
+        IdentidadSesion actor = IdentidadSesion.desde(authentication);
         boolean revocada = usuarioService.revocarSesionPropia(actor, sesionId);
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.noStore())
@@ -126,7 +126,7 @@ public class AuthController {
         boolean active;
         try {
             active = sesionRepository
-                    .findBySesionIdAndActiva(sessionId, 1)
+                    .findActivaResumen(sessionId)
                     .filter(session -> {
                         Instant ahora = reloj.ahora().toInstant();
                         return session.vigenteEn(ahora)
@@ -169,14 +169,5 @@ public class AuthController {
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.noStore())
                 .body(Map.of("mensaje", "Sesion cerrada"));
-    }
-
-    private IdentidadSesion extraerIdentidad(Authentication authentication) {
-        if (authentication == null || !(authentication.getDetails() instanceof IdentidadSesion identidad)
-                || identidad.usuarioId() == null || identidad.usuarioId() <= 0
-                || identidad.sesionId() == null || identidad.sesionId().isBlank()) {
-            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Sesion invalida");
-        }
-        return identidad;
     }
 }

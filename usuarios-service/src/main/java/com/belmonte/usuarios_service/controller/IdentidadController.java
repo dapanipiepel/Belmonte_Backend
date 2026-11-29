@@ -53,7 +53,7 @@ public class IdentidadController {
     @PostMapping("/api/invitaciones")
     public ResponseEntity<Map<String, Object>> invitar(@Valid @RequestBody InvitacionRequest request,
             Authentication authentication) {
-        IdentidadSesion actor = extraerIdentidad(authentication);
+        IdentidadSesion actor = IdentidadSesion.desde(authentication);
         var enlace = invitaciones.emitir(actor, request.personaId(), request.rolId());
         try {
             correo.invitacion(enlace.email(), enlace.token());
@@ -71,7 +71,7 @@ public class IdentidadController {
     public ResponseEntity<List<InvitacionService.ResumenInvitacion>> listarInvitaciones(
             @RequestParam(required = false) Long personaId,
             Authentication authentication) {
-        IdentidadSesion actor = extraerIdentidad(authentication);
+        IdentidadSesion actor = IdentidadSesion.desde(authentication);
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.noStore())
                 .body(invitaciones.listar(actor, personaId));
@@ -81,7 +81,7 @@ public class IdentidadController {
     public ResponseEntity<InvitacionService.Revocacion> revocarInvitacion(
             @PathVariable("id") Long invitacionId,
             Authentication authentication) {
-        IdentidadSesion actor = extraerIdentidad(authentication);
+        IdentidadSesion actor = IdentidadSesion.desde(authentication);
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.noStore())
                 .body(invitaciones.revocarPorId(actor, invitacionId));
@@ -91,7 +91,7 @@ public class IdentidadController {
     public ResponseEntity<Map<String, Object>> revocarInvitacionesPersona(
             @PathVariable Long personaId,
             Authentication authentication) {
-        IdentidadSesion actor = extraerIdentidad(authentication);
+        IdentidadSesion actor = IdentidadSesion.desde(authentication);
         int revocadas = invitaciones.revocarPorPersona(actor, personaId);
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.noStore())
@@ -104,7 +104,7 @@ public class IdentidadController {
     public ResponseEntity<Map<String, Object>> enviarCorreoPrueba(
             @Valid @RequestBody CorreoPruebaRequest request,
             Authentication authentication) {
-        IdentidadSesion actor = extraerIdentidad(authentication);
+        IdentidadSesion actor = IdentidadSesion.desde(authentication);
         OffsetDateTime ahora = invitaciones.exigirSesionAdminVigente(actor);
         String emailNormalizado;
         try {
@@ -156,13 +156,6 @@ public class IdentidadController {
         limite.comprobar(servletRequest.getRemoteAddr());
         recuperaciones.cambiarPassword(request.token(), request.password());
         return respuesta(HttpStatus.OK, "Contrasena actualizada");
-    }
-
-    private IdentidadSesion extraerIdentidad(Authentication authentication) {
-        if (authentication == null || !(authentication.getDetails() instanceof IdentidadSesion actor)) {
-            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Sesion invalida");
-        }
-        return actor;
     }
 
     private ResponseEntity<Map<String, String>> respuesta(HttpStatus status, String mensaje) {

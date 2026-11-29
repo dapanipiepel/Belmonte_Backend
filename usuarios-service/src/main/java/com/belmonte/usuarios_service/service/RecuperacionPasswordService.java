@@ -9,7 +9,7 @@ import com.belmonte.usuarios_service.security.TokenUtil;
 import java.nio.charset.StandardCharsets;
 import java.time.OffsetDateTime;
 import org.springframework.http.HttpStatus;
-import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
@@ -21,15 +21,17 @@ public class RecuperacionPasswordService {
     private final SesionUsuarioRepository sesiones;
     private final TokenUtil tokens;
     private final RelojBaseDatos reloj;
-    private final BCryptPasswordEncoder passwordEncoder = new BCryptPasswordEncoder();
+    private final PasswordEncoder passwordEncoder;
 
     public RecuperacionPasswordService(UsuarioRepository usuarios, RecuperacionPasswordRepository recuperaciones,
-            SesionUsuarioRepository sesiones, TokenUtil tokens, RelojBaseDatos reloj) {
+            SesionUsuarioRepository sesiones, TokenUtil tokens, RelojBaseDatos reloj,
+            PasswordEncoder passwordEncoder) {
         this.usuarios = usuarios;
         this.recuperaciones = recuperaciones;
         this.sesiones = sesiones;
         this.tokens = tokens;
         this.reloj = reloj;
+        this.passwordEncoder = passwordEncoder;
     }
 
     @Transactional
@@ -79,7 +81,7 @@ public class RecuperacionPasswordService {
         usuario.setPassword(passwordEncoder.encode(nuevaPassword));
         recuperacion.setUsada(true);
         recuperacion.setFechaUso(ahora);
-        sesiones.revokeAllByUsuarioId(usuarioId);
+        sesiones.revokeAllByUsuarioIdWithTimestamp(usuarioId, ahora);
     }
 
     private ResponseStatusException tokenInvalido() {

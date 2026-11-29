@@ -97,7 +97,7 @@ public class CambioUsuarioTransacciones {
             entityManager.refresh(usuario, LockModeType.PESSIMISTIC_WRITE);
             if (rolId == null) {
                 usuario.setActivo(activo ? 1 : 0);
-                if (!activo) sesiones.revokeAllByUsuarioId(usuarioId);
+                if (!activo) sesiones.revokeAllByUsuarioIdWithTimestamp(usuarioId, ahora());
                 resultado = new Resultado(200, json.writeValueAsString(
                         Map.of("idUsuario", usuarioId, "activo", usuario.getActivo())));
             } else {
@@ -107,7 +107,7 @@ public class CambioUsuarioTransacciones {
                 } else {
                     if (!rol.getIdRol().equals(usuario.getRol().getIdRol())) {
                         usuario.setRol(rol);
-                        sesiones.revokeAllByUsuarioId(usuarioId);
+                        sesiones.revokeAllByUsuarioIdWithTimestamp(usuarioId, ahora());
                     }
                     resultado = new Resultado(200, json.writeValueAsString(
                             Map.of("idUsuario", usuarioId, "rol", rol.getNombreRol())));

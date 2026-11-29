@@ -26,7 +26,7 @@ import java.util.UUID;
 
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
-import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
@@ -41,10 +41,8 @@ public class UsuarioService {
     private final JwtService jwtService;
     private final EntityManager entityManager;
     private final RelojBaseDatos reloj;
+    private final PasswordEncoder passwordEncoder;
     private final boolean altaDirectaHabilitada;
-
-    private final BCryptPasswordEncoder passwordEncoder =
-            new BCryptPasswordEncoder();
 
     public UsuarioService(
             UsuarioRepository usuarioRepository,
@@ -54,6 +52,7 @@ public class UsuarioService {
             JwtService jwtService,
             EntityManager entityManager,
             RelojBaseDatos reloj,
+            PasswordEncoder passwordEncoder,
             @Value("${belmonte.usuarios.alta-directa-habilitada:true}") boolean altaDirectaHabilitada) {
 
         this.usuarioRepository = usuarioRepository;
@@ -63,6 +62,7 @@ public class UsuarioService {
         this.jwtService = jwtService;
         this.entityManager = entityManager;
         this.reloj = reloj;
+        this.passwordEncoder = passwordEncoder;
         this.altaDirectaHabilitada = altaDirectaHabilitada;
     }
 
@@ -212,14 +212,14 @@ public java.util.List<Usuario> listarUsuarios() {
                 || !actor.jwtExpiraEn().toInstant().isAfter(instanteAhora)) {
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Sesion revocada o vencida");
         }
-        boolean actualActiva = sesionUsuarioRepository.findBySesionIdAndActiva(actor.sesionId(), 1)
-                .filter(s -> Objects.equals(s.getUsuario().getIdUsuario(), actor.usuarioId()))
+        boolean actualActiva = sesionUsuarioRepository.findActivaResumen(actor.sesionId())
+                .filter(s -> Objects.equals(s.getUsuarioId(), actor.usuarioId()))
                 .filter(s -> s.vigenteEn(instanteAhora))
                 .isPresent();
         if (!actualActiva) {
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Sesion revocada o vencida");
         }
-        return sesionUsuarioRepository.findVigentesByUsuarioId(actor.usuarioId(), ahora)
+        return sesionUsuarioRepository.findResumenVigentesByUsuarioId(actor.usuarioId(), ahora)
                 .stream()
                 .map(s -> new ResumenSesion(
                         s.getSesionId(),
@@ -266,7 +266,7 @@ public java.util.List<Usuario> listarUsuarios() {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Usuario no encontrado");
         }
         OffsetDateTime ahora = reloj.ahora();
-        return sesionUsuarioRepository.findVigentesByUsuarioId(usuarioId, ahora)
+        return sesionUsuarioRepository.findResumenVigentesByUsuarioId(usuarioId, ahora)
                 .stream()
                 .map(s -> new ResumenSesion(
                         s.getSesionId(),

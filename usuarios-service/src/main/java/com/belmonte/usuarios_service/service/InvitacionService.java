@@ -12,10 +12,14 @@ import com.belmonte.usuarios_service.security.TokenUtil;
 import jakarta.validation.constraints.Email;
 import java.nio.charset.StandardCharsets;
 import java.time.OffsetDateTime;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
@@ -30,11 +34,11 @@ public class InvitacionService {
     private final RelojBaseDatos reloj;
     private final JdbcTemplate jdbc;
     private final jakarta.validation.Validator validator;
-    private final BCryptPasswordEncoder encoder = new BCryptPasswordEncoder();
+    private final PasswordEncoder encoder;
 
     public InvitacionService(InvitacionRepository invitaciones, PersonaRepository personas,
             UsuarioRepository usuarios, RolRepository roles, TokenUtil tokens, RelojBaseDatos reloj,
-            JdbcTemplate jdbc, jakarta.validation.Validator validator) {
+            JdbcTemplate jdbc, jakarta.validation.Validator validator, PasswordEncoder encoder) {
         this.invitaciones = invitaciones;
         this.personas = personas;
         this.usuarios = usuarios;
@@ -43,6 +47,7 @@ public class InvitacionService {
         this.reloj = reloj;
         this.jdbc = jdbc;
         this.validator = validator;
+        this.encoder = encoder;
     }
 
     @Transactional
@@ -129,7 +134,8 @@ public class InvitacionService {
         } else {
             registros = invitaciones.findAllByOrderByIdInvitacionDesc();
         }
-        return registros.stream().map(inv -> mapearResumen(inv, ahora)).toList();
+        ContextoResumen contexto = construirContextoResumen(registros, personaId == null, ahora);
+        return registros.stream().map(inv -> mapearResumen(inv, ahora, contexto)).toList();
     }
 
     @Transactional
@@ -182,7 +188,38 @@ public class InvitacionService {
         return new SesionAdminVerificada(creador, ahora);
     }
 
-    private ResumenInvitacion mapearResumen(Invitacion inv, OffsetDateTime ahora) {
+    private ContextoResumen construirContextoResumen(List<Invitacion> registros, boolean listadoCompleto,
+            OffsetDateTime ahora) {
+        Map<Long, Long> ultimaPorPersona = new HashMap<>();
+        Map<String, Long> ultimaPorEmail = new HashMap<>();
+        Set<Long> personasCandidatas = new HashSet<>();
+        Set<String> correosCandidatos = new HashSet<>();
+
+        for (Invitacion inv : registros) {
+            Long pId = inv.getPersona() == null ? null : inv.getPersona().getIdPersona();
+            if (pId != null) {
+                ultimaPorPersona.putIfAbsent(pId, inv.getIdInvitacion());
+            }
+            if (listadoCompleto) {
+                ultimaPorEmail.putIfAbsent(inv.getEmailDestinatario(), inv.getIdInvitacion());
+            }
+            if (!inv.isUsada() && !inv.isRevocada() && pId != null && ahora.isBefore(inv.getFechaExpiracion())) {
+                personasCandidatas.add(pId);
+                if (!listadoCompleto) {
+                    correosCandidatos.add(inv.getEmailDestinatario());
+                }
+            }
+        }
+        for (String email : correosCandidatos) {
+            invitaciones.findUltimaIdPorEmail(email).ifPresent(id -> ultimaPorEmail.put(email, id));
+        }
+        Set<Long> personasConUsuario = personasCandidatas.isEmpty()
+                ? Set.of()
+                : usuarios.findPersonaIdsConUsuario(personasCandidatas);
+        return new ContextoResumen(ultimaPorPersona, ultimaPorEmail, personasConUsuario);
+    }
+
+    private ResumenInvitacion mapearResumen(Invitacion inv, OffsetDateTime ahora, ContextoResumen contexto) {
         Long personaId = inv.getPersona() == null ? null : inv.getPersona().getIdPersona();
         String estado;
         if (inv.isUsada()) {
@@ -194,12 +231,11 @@ public class InvitacionService {
         } else if (!ahora.isBefore(inv.getFechaExpiracion())) {
             estado = "VENCIDA";
         } else {
-            boolean esUltimaPersona = invitaciones.findUltimaIdPorPersona(personaId)
-                    .map(id -> id.equals(inv.getIdInvitacion())).orElse(false);
+            boolean esUltimaPersona = inv.getIdInvitacion().equals(contexto.ultimaPorPersona().get(personaId));
             boolean mismoCorreo = inv.getPersona().getEmail().equals(inv.getEmailDestinatario());
-            boolean esUltimoCorreo = invitaciones.findUltimaIdPorEmail(inv.getEmailDestinatario())
-                    .map(id -> id.equals(inv.getIdInvitacion())).orElse(false);
-            boolean yaTieneCuenta = usuarios.existsByPersona_IdPersona(personaId);
+            boolean esUltimoCorreo = inv.getIdInvitacion().equals(
+                    contexto.ultimaPorEmail().get(inv.getEmailDestinatario()));
+            boolean yaTieneCuenta = contexto.personasConUsuario().contains(personaId);
             estado = (esUltimaPersona && mismoCorreo && esUltimoCorreo && !yaTieneCuenta)
                     ? "PENDIENTE" : "REEMPLAZADA";
         }
@@ -223,6 +259,8 @@ public class InvitacionService {
 
     private record Correo(@Email String email) {}
     private record SesionAdminVerificada(Usuario creador, OffsetDateTime ahora) {}
+    private record ContextoResumen(Map<Long, Long> ultimaPorPersona, Map<String, Long> ultimaPorEmail,
+                                   Set<Long> personasConUsuario) {}
 
     public record Enlace(Long idInvitacion, String email, String token, OffsetDateTime fechaExpiracion) {
         @Override public String toString() {

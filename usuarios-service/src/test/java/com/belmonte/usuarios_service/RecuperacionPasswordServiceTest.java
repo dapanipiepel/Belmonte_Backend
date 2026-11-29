@@ -5,6 +5,8 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.reset;
@@ -63,6 +65,9 @@ class RecuperacionPasswordServiceTest {
         assertThrows(ResponseStatusException.class, () -> recuperaciones.cambiarPassword(ultimo.token(), "otro"));
         assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM sesiones_usuario WHERE usuario_id = ? AND activa = 1",
                 Integer.class, fixture.id()));
+        assertEquals(2, jdbc.queryForObject(
+                "SELECT COUNT(*) FROM sesiones_usuario WHERE usuario_id = ? AND activa = 0 AND fecha_revocacion IS NOT NULL",
+                Integer.class, fixture.id()));
         String hash = jdbc.queryForObject("SELECT password FROM usuarios WHERE id_usuario = ?", String.class, fixture.id());
         assertNotEquals("nuevo", hash);
         assertTrue(new BCryptPasswordEncoder().matches("nuevo", hash));
@@ -75,7 +80,7 @@ class RecuperacionPasswordServiceTest {
         usuarios.iniciarSesion(fixture.email(), "password");
         var enlace = recuperaciones.emitir(fixture.id());
         doThrow(new DataAccessResourceFailureException("Fallo simulado"))
-                .when(sesiones).revokeAllByUsuarioId(fixture.id());
+                .when(sesiones).revokeAllByUsuarioIdWithTimestamp(eq(fixture.id()), any());
         try {
             assertThrows(DataAccessResourceFailureException.class,
                     () -> recuperaciones.cambiarPassword(enlace.token(), "nuevo"));

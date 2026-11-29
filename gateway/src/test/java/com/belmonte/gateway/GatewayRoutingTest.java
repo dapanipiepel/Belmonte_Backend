@@ -132,6 +132,19 @@ class GatewayRoutingTest {
     }
 
     @Test
+    void stripsInternalSecretHeaderFromExternalRequests() throws Exception {
+        HttpRequest request = HttpRequest.newBuilder(
+                URI.create("http://127.0.0.1:" + port + "/api/usuarios/check-secret"))
+                .header("X-Belmonte-Internal-Secret", "spoofed-secret")
+                .GET().build();
+        HttpResponse<String> response = HttpClient.newHttpClient()
+                .send(request, HttpResponse.BodyHandlers.ofString());
+
+        assertEquals(200, response.statusCode());
+        assertEquals("none", response.headers().firstValue("X-Received-Internal-Secret").orElseThrow());
+    }
+
+    @Test
     void bindsConfiguredTimeouts() {
         assertEquals(3000, httpClientProperties.getConnectTimeout());
         assertEquals(Duration.ofSeconds(10), httpClientProperties.getResponseTimeout());
@@ -165,6 +178,9 @@ class GatewayRoutingTest {
                 }
                 byte[] body = result.getBytes(StandardCharsets.UTF_8);
                 exchange.getResponseHeaders().add("X-Test-Origin", "upstream");
+                String internalSecret = exchange.getRequestHeaders().getFirst("X-Belmonte-Internal-Secret");
+                exchange.getResponseHeaders().add("X-Received-Internal-Secret",
+                        internalSecret == null ? "none" : internalSecret);
                 exchange.sendResponseHeaders(path.endsWith("/failure") ? 503 : 200, body.length);
                 try (var output = exchange.getResponseBody()) {
                     output.write(body);

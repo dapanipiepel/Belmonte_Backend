@@ -50,11 +50,6 @@ public class PersonaService {
     }
 
     @Transactional(readOnly = true)
-    public List<Persona> listarPersonas() {
-        return personaRepository.findAllByOrderByNombreCompletoAscIdPersonaAsc();
-    }
-
-    @Transactional(readOnly = true)
     public List<Persona> listar(
             String q,
             String nombre,

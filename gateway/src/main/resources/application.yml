@@ -12,6 +12,8 @@ spring:
           httpclient:
             connect-timeout: 3000
             response-timeout: 10s
+          default-filters:
+            - RemoveRequestHeader=X-Belmonte-Internal-Secret
           routes:
             - id: usuarios
               uri: ${USUARIOS_SERVICE_URI}

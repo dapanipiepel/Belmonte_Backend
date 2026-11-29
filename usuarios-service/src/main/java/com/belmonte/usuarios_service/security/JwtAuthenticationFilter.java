@@ -19,6 +19,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 import java.io.IOException;
+import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
 
@@ -47,13 +48,14 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         if (authorization != null && authorization.startsWith("Bearer ")) {
             try {
                 String token = authorization.substring(7);
-                Claims claims = jwtService.parseToken(token, reloj.ahora().toInstant());
+                Instant ahora = reloj.ahora().toInstant();
+                Claims claims = jwtService.parseToken(token, ahora);
                 String sessionId = claims.get("sessionId", String.class);
                 if (sessionId == null || sessionId.isBlank()) throw new JwtException("Sesion ausente");
 
                 var session = sesionRepository
-                        .findBySesionIdAndActiva(sessionId, 1)
-                        .filter(item -> item.vigenteEn(reloj.ahora().toInstant()))
+                        .findActivaResumen(sessionId)
+                        .filter(item -> item.vigenteEn(ahora))
                         .orElse(null);
 
                 if (session != null) {
@@ -73,7 +75,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                     Long id = null;
                     if (usuarioId instanceof Integer value) id = value.longValue();
                     else if (usuarioId instanceof Long value) id = value;
-                    if (id != null && id > 0 && id.equals(session.getUsuario().getIdUsuario())) {
+                    if (id != null && id > 0 && id.equals(session.getUsuarioId())) {
                         var vencimiento = claims.getExpiration() == null ? null
                                 : claims.getExpiration().toInstant().atOffset(ZoneOffset.UTC);
                         authentication.setDetails(new IdentidadSesion(id, sessionId, vencimiento));

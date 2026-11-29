@@ -72,7 +72,7 @@ public class EmpresaController {
     @GetMapping("/operaciones")
     public ResponseEntity<EmpresaOperacionTransacciones.Consulta> consultarOperacion(@RequestParam String clave) {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore())
-                .body(operaciones.consultar(clave, identidad().usuarioId()));
+                .body(operaciones.consultar(clave, IdentidadSesion.actual().usuarioId()));
     }
 
     @GetMapping("/{id}")
@@ -87,7 +87,7 @@ public class EmpresaController {
     public ResponseEntity<String> crear(
             @Valid @RequestBody EmpresaRequest request,
             @RequestHeader(value = "Idempotency-Key", required = false) String clave) {
-        var resultado = operaciones.crear(clave, identidad().usuarioId(), request);
+        var resultado = operaciones.crear(clave, IdentidadSesion.actual().usuarioId(), request);
         return ResponseEntity.status(resultado.codigo())
                 .contentType(MediaType.APPLICATION_JSON)
                 .body(resultado.cuerpo());
@@ -98,7 +98,7 @@ public class EmpresaController {
             @PathVariable Long id,
             @Valid @RequestBody EmpresaRequest request,
             @RequestHeader(value = "Idempotency-Key", required = false) String clave) {
-        var resultado = operaciones.editar(clave, identidad().usuarioId(), id, request);
+        var resultado = operaciones.editar(clave, IdentidadSesion.actual().usuarioId(), id, request);
         return ResponseEntity.status(resultado.codigo())
                 .contentType(MediaType.APPLICATION_JSON)
                 .body(resultado.cuerpo());
@@ -109,20 +109,10 @@ public class EmpresaController {
             @PathVariable Long id,
             @Valid @RequestBody EmpresaEstadoRequest request,
             @RequestHeader(value = "Idempotency-Key", required = false) String clave) {
-        var resultado = operaciones.cambiarEstado(clave, identidad().usuarioId(), id, request);
+        var resultado = operaciones.cambiarEstado(clave, IdentidadSesion.actual().usuarioId(), id, request);
         return ResponseEntity.status(resultado.codigo())
                 .contentType(MediaType.APPLICATION_JSON)
                 .body(resultado.cuerpo());
-    }
-
-    private IdentidadSesion identidad() {
-        Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
-        if (authentication == null || !(authentication.getDetails() instanceof IdentidadSesion identidad)
-                || identidad.usuarioId() == null || identidad.usuarioId() <= 0
-                || identidad.sesionId() == null || identidad.sesionId().isBlank()) {
-            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Identidad de usuario invalida");
-        }
-        return identidad;
     }
 
     private boolean esAdministrador() {
@@ -137,7 +127,8 @@ public class EmpresaController {
 
     @ExceptionHandler({MethodArgumentNotValidException.class, HttpMessageNotReadableException.class})
     public ResponseEntity<Map<String, String>> solicitudInvalida() {
-        return ResponseEntity.badRequest().body(Map.of("error", "Datos de empresa invalidos"));
+        return ResponseEntity.badRequest().cacheControl(CacheControl.noStore())
+                .body(Map.of("error", "Datos de empresa invalidos"));
     }
 
     public record EmpresaResumen(Long idEmpresa, String rutEmpresa, String razonSocial, boolean activa) {

@@ -16,7 +16,6 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
-import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -44,7 +43,7 @@ public class PasajeroController {
     public ResponseEntity<String> crear(
             @Valid @RequestBody PasajeroRequest request,
             @RequestHeader(value = "Idempotency-Key", required = false) String clave) {
-        var resultado = operaciones.crear(clave, identidad(), request);
+        var resultado = operaciones.crear(clave, IdentidadSesion.actual(), request);
         return ResponseEntity.status(resultado.codigo())
                 .cacheControl(CacheControl.noStore())
                 .contentType(MediaType.APPLICATION_JSON)
@@ -56,26 +55,18 @@ public class PasajeroController {
             @RequestParam(required = false) String clave) {
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.noStore())
-                .body(operaciones.consultar(clave, identidad()));
+                .body(operaciones.consultar(clave, IdentidadSesion.actual()));
     }
 
     @PostMapping("/busquedas")
     public ResponseEntity<?> buscar(@Valid @RequestBody BusquedaPasajeroRequest request) {
-        var resultado = pasajeros.buscar(identidad(), request);
+        var resultado = pasajeros.buscar(IdentidadSesion.actual(), request);
         if (resultado.limitada()) {
             return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS).cacheControl(CacheControl.noStore())
                     .body(Map.of("error", "Limite de busquedas alcanzado"));
         }
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(Map.of(
                 "pasajeros", resultado.pasajeros(), "pagina", resultado.pagina(), "hayMas", resultado.hayMas()));
-    }
-
-    private IdentidadSesion identidad() {
-        var authentication = SecurityContextHolder.getContext().getAuthentication();
-        if (authentication == null || !(authentication.getDetails() instanceof IdentidadSesion identidad)) {
-            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Sesion invalida");
-        }
-        return identidad;
     }
 
     @ExceptionHandler({MethodArgumentNotValidException.class, HttpMessageNotReadableException.class})

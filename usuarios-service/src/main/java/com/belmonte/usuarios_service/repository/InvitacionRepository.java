@@ -2,6 +2,7 @@ package com.belmonte.usuarios_service.repository;
 
 import com.belmonte.usuarios_service.model.Invitacion;
 import jakarta.persistence.LockModeType;
+import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
@@ -30,8 +31,10 @@ public interface InvitacionRepository extends JpaRepository<Invitacion, Long> {
     @Query("select max(i.idInvitacion) from Invitacion i where i.emailDestinatario = :email")
     Optional<Long> findUltimaIdPorEmail(@Param("email") String email);
 
+    @EntityGraph(attributePaths = {"persona", "rol"})
     List<Invitacion> findAllByOrderByIdInvitacionDesc();
 
+    @EntityGraph(attributePaths = {"persona", "rol"})
     List<Invitacion> findByPersona_IdPersonaOrderByIdInvitacionDesc(Long idPersona);
 
     @Modifying

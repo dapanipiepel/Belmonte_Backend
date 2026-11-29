@@ -37,6 +37,7 @@ import com.belmonte.usuarios_service.model.RecuperacionPassword;
 import com.belmonte.usuarios_service.service.CambioUsuarioTransacciones;
 import com.belmonte.usuarios_service.service.ComunaService;
 import com.belmonte.usuarios_service.service.EmpresaIdempotenteService;
+import com.belmonte.usuarios_service.service.EmpresaOperacionTransacciones;
 import com.belmonte.usuarios_service.service.EmpresaService;
 import com.belmonte.usuarios_service.service.PasajeroIdempotenteService;
 import com.belmonte.usuarios_service.service.PasajeroOperacionTransacciones;
@@ -371,6 +372,9 @@ class UsuariosOracleMigrationTest {
         }
         assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM sesiones_usuario WHERE usuario_id = ? AND activa = 1",
                 Integer.class, id));
+        assertTrue(jdbc.queryForObject(
+                "SELECT COUNT(*) FROM sesiones_usuario WHERE usuario_id = ? AND activa = 0 AND fecha_revocacion IS NOT NULL",
+                Integer.class, id) >= 1);
         String hash = jdbc.queryForObject("SELECT password FROM usuarios WHERE id_usuario = ?", String.class, id);
         assertTrue(new BCryptPasswordEncoder().matches("nuevo", hash));
     }
@@ -731,6 +735,11 @@ class UsuariosOracleMigrationTest {
                 new EmpresaEstadoRequest(true));
         assertEquals(200, reactivada.codigo());
         assertTrue(empresas.buscar(empresa.getIdEmpresa()).isActiva());
+        jdbc.update("UPDATE operaciones_empresa SET expira_en = creado_en WHERE clave = 'oracle-emp-alta'");
+        context.getBean(EmpresaOperacionTransacciones.class).limpiarRespuestasExpiradas();
+        assertEquals("EXPIRADA", jdbc.queryForObject(
+                "SELECT estado FROM operaciones_empresa WHERE clave = 'oracle-emp-alta'", String.class));
+        assertEquals("NO_DISPONIBLE", idempotente.consultar("oracle-emp-alta", 1L).estado());
         String largo = "\u00e9".repeat(150);
         String semantica = jdbc.queryForObject(
                 "SELECT char_used FROM user_tab_columns WHERE table_name = 'EMPRESAS' AND column_name = 'RAZON_SOCIAL'",

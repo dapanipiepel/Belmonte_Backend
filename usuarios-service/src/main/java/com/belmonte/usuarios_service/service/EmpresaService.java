@@ -48,11 +48,6 @@ public class EmpresaService {
     }
 
     @Transactional(readOnly = true)
-    public List<Empresa> listar(String q, String rut, String razonSocial) {
-        return listar(q, rut, razonSocial, true);
-    }
-
-    @Transactional(readOnly = true)
     public List<Empresa> listar(String q, String rut, String razonSocial, boolean soloActivas) {
         Specification<Empresa> filtro = crearFiltro(q, rut, razonSocial, soloActivas);
         if (filtro == null) {

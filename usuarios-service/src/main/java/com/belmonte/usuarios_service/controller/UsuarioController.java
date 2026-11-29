@@ -24,12 +24,8 @@ import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.http.CacheControl;
-import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
-import org.springframework.security.core.Authentication;
-import org.springframework.security.core.context.SecurityContextHolder;
-import org.springframework.web.server.ResponseStatusException;
 
 @RestController
 @RequestMapping("/api/usuarios")
@@ -94,7 +90,7 @@ public class UsuarioController {
 
     @GetMapping("/{id}/sesiones")
     public ResponseEntity<Map<String, Object>> listarSesionesUsuario(@PathVariable("id") Long usuarioId) {
-        var actor = identidad();
+        var actor = IdentidadSesion.actual();
         var sesiones = usuarioService.listarSesionesUsuario(usuarioId, actor.sesionId());
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.noStore())
@@ -123,10 +119,13 @@ public class UsuarioController {
             @PathVariable("id") Long usuarioId,
             @Valid @RequestBody UsuarioEstadoRequest request,
             @RequestHeader(value = "Idempotency-Key", required = false) String clave) {
-        var actor = identidad();
+        var actor = IdentidadSesion.actual();
         var resultado = cambios.cambiarEstado(clave, actor.usuarioId(), actor.sesionId(), usuarioId,
                 request.activo(), actor.jwtExpiraEn());
-        return ResponseEntity.status(resultado.codigo()).contentType(MediaType.APPLICATION_JSON).body(resultado.cuerpo());
+        return ResponseEntity.status(resultado.codigo())
+                .cacheControl(CacheControl.noStore())
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(resultado.cuerpo());
     }
 
     @PatchMapping("/{id}/rol")
@@ -134,24 +133,19 @@ public class UsuarioController {
             @PathVariable("id") Long usuarioId,
             @Valid @RequestBody UsuarioRolRequest request,
             @RequestHeader(value = "Idempotency-Key", required = false) String clave) {
-        var actor = identidad();
+        var actor = IdentidadSesion.actual();
         var resultado = cambios.cambiarRol(clave, actor.usuarioId(), actor.sesionId(), usuarioId,
                 request.rolId(), actor.jwtExpiraEn());
-        return ResponseEntity.status(resultado.codigo()).contentType(MediaType.APPLICATION_JSON).body(resultado.cuerpo());
+        return ResponseEntity.status(resultado.codigo())
+                .cacheControl(CacheControl.noStore())
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(resultado.cuerpo());
     }
 
     @GetMapping("/operaciones/cambio")
-    public CambioUsuarioTransacciones.Consulta consultarOperacion(@RequestParam String clave) {
-        return cambios.consultar(clave, identidad().usuarioId());
-    }
-
-    private IdentidadSesion identidad() {
-        Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
-        if (authentication == null || !(authentication.getDetails() instanceof IdentidadSesion identidad)
-                || identidad.usuarioId() == null || identidad.usuarioId() <= 0
-                || identidad.sesionId() == null || identidad.sesionId().isBlank()) {
-            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Identidad de usuario invalida");
-        }
-        return identidad;
+    public ResponseEntity<CambioUsuarioTransacciones.Consulta> consultarOperacion(@RequestParam String clave) {
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(cambios.consultar(clave, IdentidadSesion.actual().usuarioId()));
     }
 }

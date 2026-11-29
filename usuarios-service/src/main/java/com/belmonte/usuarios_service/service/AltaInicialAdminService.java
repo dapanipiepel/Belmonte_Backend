@@ -15,7 +15,7 @@ import java.util.Locale;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -31,7 +31,7 @@ public class AltaInicialAdminService {
     private final RolRepository roles;
     private final PaisRepository paises;
     private final TipoDocumentoRepository tiposDocumento;
-    private final BCryptPasswordEncoder passwordEncoder = new BCryptPasswordEncoder();
+    private final PasswordEncoder passwordEncoder;
 
     private final boolean habilitado;
     private final Configuracion configuracion;
@@ -42,6 +42,7 @@ public class AltaInicialAdminService {
             RolRepository roles,
             PaisRepository paises,
             TipoDocumentoRepository tiposDocumento,
+            PasswordEncoder passwordEncoder,
             @Value("${belmonte.bootstrap.admin.habilitado:false}") boolean habilitado,
             @Value("${belmonte.bootstrap.admin.email:}") String email,
             @Value("${belmonte.bootstrap.admin.password:}") String password,
@@ -55,6 +56,7 @@ public class AltaInicialAdminService {
         this.roles = roles;
         this.paises = paises;
         this.tiposDocumento = tiposDocumento;
+        this.passwordEncoder = passwordEncoder;
         this.habilitado = habilitado;
         this.configuracion = new Configuracion(email, password, nombre, rut, pais, tipoDocumento, telefono);
     }
