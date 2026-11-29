@@ -38,6 +38,8 @@ import com.belmonte.usuarios_service.service.CambioUsuarioTransacciones;
 import com.belmonte.usuarios_service.service.ComunaService;
 import com.belmonte.usuarios_service.service.EmpresaIdempotenteService;
 import com.belmonte.usuarios_service.service.EmpresaService;
+import com.belmonte.usuarios_service.service.PasajeroIdempotenteService;
+import com.belmonte.usuarios_service.service.PasajeroOperacionTransacciones;
 import com.belmonte.usuarios_service.service.PasajeroService;
 import com.belmonte.usuarios_service.dto.EmpresaEstadoRequest;
 import com.belmonte.usuarios_service.dto.EmpresaRequest;
@@ -447,16 +449,61 @@ class UsuariosOracleMigrationTest {
         var loginResponse = http.send(login, HttpResponse.BodyHandlers.ofString());
         assertEquals(200, loginResponse.statusCode());
         String token = context.getBean(ObjectMapper.class).readTree(loginResponse.body()).get("accessToken").asString();
-        String bodyAlta = context.getBean(ObjectMapper.class).writeValueAsString(
-                new PasajeroRequest("Pasajero HTTP Oracle", pais, tipo, "ORACLE-P2",
-                        "pasajero-http-oracle@example.invalid", "456", empresa));
+        var mapper = context.getBean(ObjectMapper.class);
+        String bodyAlta = mapper.writeValueAsString(
+                new PasajeroRequest("Pasajero HTTP Oracle", pais, tipo, " oracle-p2 ",
+                        "  Pasajero-HTTP-Oracle@Example.Invalid  ", "456", empresa));
+        String claveHttp = "oracle-pas-http";
         var alta = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/api/pasajeros"))
-                .header("Authorization", "Bearer " + token).header("Content-Type", "application/json")
+                .header("Authorization", "Bearer " + token)
+                .header("Idempotency-Key", claveHttp)
+                .header("Content-Type", "application/json")
                 .POST(HttpRequest.BodyPublishers.ofString(bodyAlta)).build();
         var altaResponse = http.send(alta, HttpResponse.BodyHandlers.ofString());
         assertEquals(201, altaResponse.statusCode());
-        assertTrue(context.getBean(ObjectMapper.class).readTree(altaResponse.body()).get("idPasajero").longValue() > 0);
-        assertEquals(409, http.send(alta, HttpResponse.BodyHandlers.discarding()).statusCode());
+        var creadoJson = mapper.readTree(altaResponse.body());
+        assertTrue(creadoJson.get("idPasajero").longValue() > 0);
+        assertEquals("ORACLE-P2", creadoJson.get("numeroDocumento").asString());
+        assertEquals("pasajero-http-oracle@example.invalid", creadoJson.get("email").asString());
+        // Reintento idempotente con la misma clave devuelve el mismo resultado
+        var replayResponse = http.send(alta, HttpResponse.BodyHandlers.ofString());
+        assertEquals(201, replayResponse.statusCode());
+        assertEquals(altaResponse.body(), replayResponse.body());
+        // Consulta de operacion por clave
+        var consultaOp = HttpRequest.newBuilder(URI.create(
+                        "http://127.0.0.1:" + port + "/api/pasajeros/operaciones?clave=" + claveHttp))
+                .header("Authorization", "Bearer " + token).GET().build();
+        var consultaOpResp = http.send(consultaOp, HttpResponse.BodyHandlers.ofString());
+        assertEquals(200, consultaOpResp.statusCode());
+        assertEquals("COMPLETADA", mapper.readTree(consultaOpResp.body()).get("estado").asString());
+        assertEquals(201, mapper.readTree(consultaOpResp.body()).get("codigo").asInt());
+        // Mismo pasajero con otra clave -> 409
+        var duplicado = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/api/pasajeros"))
+                .header("Authorization", "Bearer " + token)
+                .header("Idempotency-Key", "oracle-pas-dup")
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(bodyAlta)).build();
+        assertEquals(409, http.send(duplicado, HttpResponse.BodyHandlers.discarding()).statusCode());
+        // Normalizacion RUT chileno y preservacion de persona existente en Oracle
+        jdbc.update("INSERT INTO tipos_documento (codigo_tipo) VALUES ('RUT')");
+        long tipoRut = jdbc.queryForObject("SELECT id_tipo_documento FROM tipos_documento WHERE codigo_tipo = 'RUT'", Long.class);
+        jdbc.update("INSERT INTO personas (pais_documento_id, tipo_documento_id, rut_dni, nombre_completo, email, telefono) "
+                + "VALUES (?, ?, '12.345.678-5', 'Persona Legada Oracle', 'Legada.Oracle@Example.Invalid', '321')", pais, tipoRut);
+        var idempotentePasajeros = context.getBean(PasajeroIdempotenteService.class);
+        var transPasajeros = context.getBean(PasajeroOperacionTransacciones.class);
+        var resLegado = idempotentePasajeros.crear("oracle-pas-legado", identidad,
+                new PasajeroRequest("Persona Legada Oracle", pais, tipoRut, "123456785",
+                        "legada.oracle@example.invalid", "321", empresa));
+        assertEquals(201, resLegado.codigo());
+        assertEquals("12.345.678-5", jdbc.queryForObject(
+                "SELECT rut_dni FROM personas WHERE email = 'Legada.Oracle@Example.Invalid'", String.class));
+        jdbc.update("UPDATE operaciones_pasajero SET expira_en = creado_en WHERE clave = 'oracle-pas-legado'");
+        transPasajeros.limpiarRespuestasExpiradas();
+        assertEquals("NO_DISPONIBLE", idempotentePasajeros.consultar("oracle-pas-legado", identidad).estado());
+        assertThrows(org.springframework.dao.DataIntegrityViolationException.class, () -> jdbc.update(
+                "INSERT INTO operaciones_pasajero (clave, operacion, estado, creado_en) VALUES ('chk-bad', 'OTRA', 'COMPLETADA', SYSTIMESTAMP)"));
+        assertThrows(org.springframework.dao.DataIntegrityViolationException.class, () -> jdbc.update(
+                "INSERT INTO operaciones_pasajero (clave, operacion, estado, creado_en) VALUES ('chk-bad2', 'CREAR', 'PENDIENTE', SYSTIMESTAMP)"));
         var buscar = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/api/pasajeros/busquedas"))
                 .header("Authorization", "Bearer " + token).header("Content-Type", "application/json")
                 .POST(HttpRequest.BodyPublishers.ofString("{\"campo\":\"NOMBRE\",\"texto\":\"Pasajero Oracle\",\"pagina\":0,\"tamano\":50}"))

@@ -317,7 +317,8 @@ class EmpresaHttpTest {
         jdbc.update("INSERT INTO tipos_documento (codigo_tipo) VALUES ('DOC_BAJA')");
         long paisId = jdbc.queryForObject("SELECT id_pais FROM paises WHERE nombre_pais = 'Pais baja'", Long.class);
         long tipoId = jdbc.queryForObject("SELECT id_tipo_documento FROM tipos_documento WHERE codigo_tipo = 'DOC_BAJA'", Long.class);
-        mvc.perform(post("/api/pasajeros").header("Authorization", admin).contentType("application/json").content("""
+        mvc.perform(post("/api/pasajeros").header("Authorization", admin)
+                .header("Idempotency-Key", clave()).contentType("application/json").content("""
                 {"nombreCompleto":"Pasajero Inactivo","paisDocumentoId":%d,"tipoDocumentoId":%d,
                  "numeroDocumento":"999","email":"inact@example.invalid","telefono":"123","empresaId":%d}
                 """.formatted(paisId, tipoId, idUno)))

@@ -30,16 +30,52 @@ public class PasajeroService {
     @Transactional
     public Pasajero crear(IdentidadSesion actor, PasajeroRequest request) {
         bloquearYValidar(actor);
+        String email = normalizarCorreo(request.email());
+        SolicitudNormalizada solicitud = normalizarSolicitud(request, email);
+        return crearInterno(solicitud);
+    }
+
+    @Transactional(noRollbackFor = ResponseStatusException.class)
+    Pasajero crearNormalizado(SolicitudNormalizada solicitud) {
+        return crearInterno(solicitud);
+    }
+
+    SolicitudNormalizada normalizarSolicitud(PasajeroRequest request, String emailNormalizado) {
         String nombre = request.nombreCompleto().trim();
-        String documento = request.numeroDocumento().trim();
-        String email = request.email().trim();
         String telefono = request.telefono().trim();
-        if (!existe("paises", "id_pais", request.paisDocumentoId())
-                || !existe("tipos_documento", "id_tipo_documento", request.tipoDocumentoId())) {
+        if (nombre.isEmpty() || telefono.isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Datos de pasajero invalidos");
+        }
+        List<String> tipos = jdbc.queryForList(
+                "SELECT codigo_tipo FROM tipos_documento WHERE id_tipo_documento = ?",
+                String.class, request.tipoDocumentoId());
+        String codigoTipo = tipos.isEmpty() ? null : tipos.get(0);
+        String documento;
+        try {
+            documento = codigoTipo != null
+                    ? NormalizadorPasajero.normalizarDocumento(codigoTipo, request.numeroDocumento())
+                    : NormalizadorPasajero.normalizarDocumentoGenerico(request.numeroDocumento());
+        } catch (IllegalArgumentException exception) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Numero de documento invalido");
+        }
+        return new SolicitudNormalizada(nombre, request.paisDocumentoId(), request.tipoDocumentoId(),
+                codigoTipo, documento, emailNormalizado, telefono, request.empresaId());
+    }
+
+    String normalizarCorreo(String email) {
+        try {
+            return NormalizadorPasajero.normalizarCorreo(email);
+        } catch (IllegalArgumentException exception) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Correo electronico invalido");
+        }
+    }
+
+    private Pasajero crearInterno(SolicitudNormalizada solicitud) {
+        if (solicitud.codigoTipo() == null || !existe("paises", "id_pais", solicitud.paisDocumentoId())) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Referencia de pasajero no encontrada");
         }
         List<Integer> estadoEmpresa = jdbc.queryForList(
-                "SELECT activa FROM empresas WHERE id_empresa = ?", Integer.class, request.empresaId());
+                "SELECT activa FROM empresas WHERE id_empresa = ?", Integer.class, solicitud.empresaId());
         if (estadoEmpresa.isEmpty()) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Referencia de pasajero no encontrada");
         }
@@ -47,13 +83,7 @@ public class PasajeroService {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Empresa inactiva");
         }
         try {
-            List<PersonaExistente> personas = jdbc.query("""
-                    SELECT id_persona, pais_documento_id, tipo_documento_id, rut_dni, nombre_completo, email, telefono
-                    FROM personas WHERE (pais_documento_id = ? AND tipo_documento_id = ? AND rut_dni = ?) OR email = ?
-                    """, (rs, row) -> new PersonaExistente(rs.getLong("id_persona"), rs.getLong("pais_documento_id"),
-                    rs.getLong("tipo_documento_id"), rs.getString("rut_dni"), rs.getString("nombre_completo"),
-                    rs.getString("email"), rs.getString("telefono")),
-                    request.paisDocumentoId(), request.tipoDocumentoId(), documento, email);
+            List<PersonaExistente> personas = buscarPersonasCoincidentes(solicitud);
             long personaId;
             if (personas.isEmpty()) {
                 var clave = new GeneratedKeyHolder();
@@ -63,12 +93,12 @@ public class PasajeroService {
                             (pais_documento_id, tipo_documento_id, rut_dni, nombre_completo, email, telefono, fecha_creacion)
                             VALUES (?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
                             """, new String[]{"ID_PERSONA"});
-                    statement.setLong(1, request.paisDocumentoId());
-                    statement.setLong(2, request.tipoDocumentoId());
-                    statement.setString(3, documento);
-                    statement.setString(4, nombre);
-                    statement.setString(5, email);
-                    statement.setString(6, telefono);
+                    statement.setLong(1, solicitud.paisDocumentoId());
+                    statement.setLong(2, solicitud.tipoDocumentoId());
+                    statement.setString(3, solicitud.numeroDocumento());
+                    statement.setString(4, solicitud.nombreCompleto());
+                    statement.setString(5, solicitud.email());
+                    statement.setString(6, solicitud.telefono());
                     return statement;
                 }, clave);
                 personaId = claveGenerada(clave);
@@ -77,10 +107,13 @@ public class PasajeroService {
                     throw conflicto();
                 }
                 PersonaExistente persona = personas.get(0);
-                if (persona.pais() != request.paisDocumentoId()
-                        || persona.tipo() != request.tipoDocumentoId()
-                        || !persona.documento().equals(documento) || !persona.nombre().equals(nombre)
-                        || !persona.email().equals(email) || !Objects.equals(persona.telefono(), telefono)) {
+                if (persona.pais() != solicitud.paisDocumentoId()
+                        || persona.tipo() != solicitud.tipoDocumentoId()
+                        || !NormalizadorPasajero.equivalenDocumentos(
+                                solicitud.codigoTipo(), persona.documento(), solicitud.numeroDocumento())
+                        || !persona.nombre().equals(solicitud.nombreCompleto())
+                        || !NormalizadorPasajero.equivalenCorreos(persona.email(), solicitud.email())
+                        || !Objects.equals(persona.telefono(), solicitud.telefono())) {
                     throw conflicto();
                 }
                 personaId = persona.id();
@@ -90,7 +123,7 @@ public class PasajeroService {
                 var statement = connection.prepareStatement(
                         "INSERT INTO pasajeros (persona_id, empresa_id) VALUES (?, ?)", new String[]{"ID_PASAJERO"});
                 statement.setLong(1, personaId);
-                statement.setLong(2, request.empresaId());
+                statement.setLong(2, solicitud.empresaId());
                 return statement;
             }, clave);
             long id = claveGenerada(clave);
@@ -100,10 +133,43 @@ public class PasajeroService {
                 throw conflicto();
             }
             if (esErrorSql(exception, 12899, "22001")) {
-                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Campo de pasajero demasiado largo para la base de datos");
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                        "Campo de pasajero demasiado largo para la base de datos");
             }
             throw exception;
         }
+    }
+
+    private List<PersonaExistente> buscarPersonasCoincidentes(SolicitudNormalizada solicitud) {
+        if (NormalizadorPasajero.esTipoRutChileno(solicitud.codigoTipo())) {
+            String rutCompacto = NormalizadorPasajero.claveCompactaRut(solicitud.numeroDocumento());
+            return jdbc.query("""
+                    SELECT id_persona, pais_documento_id, tipo_documento_id, rut_dni, nombre_completo, email, telefono
+                    FROM personas
+                    WHERE (pais_documento_id = ? AND tipo_documento_id = ?
+                           AND (rut_dni = ?
+                                OR LTRIM(UPPER(REPLACE(REPLACE(REPLACE(rut_dni, '.', ''), ' ', ''), '-', '')), '0') = ?))
+                       OR LOWER(TRIM(email)) = ?
+                    """, (rs, row) -> mapearPersona(rs),
+                    solicitud.paisDocumentoId(), solicitud.tipoDocumentoId(),
+                    solicitud.numeroDocumento(), rutCompacto, solicitud.email());
+        }
+        return jdbc.query("""
+                SELECT id_persona, pais_documento_id, tipo_documento_id, rut_dni, nombre_completo, email, telefono
+                FROM personas
+                WHERE (pais_documento_id = ? AND tipo_documento_id = ?
+                       AND (rut_dni = ?
+                            OR UPPER(REPLACE(REPLACE(TRIM(rut_dni), '.', ''), ' ', '')) = ?))
+                   OR LOWER(TRIM(email)) = ?
+                """, (rs, row) -> mapearPersona(rs),
+                solicitud.paisDocumentoId(), solicitud.tipoDocumentoId(),
+                solicitud.numeroDocumento(), solicitud.numeroDocumento(), solicitud.email());
+    }
+
+    private PersonaExistente mapearPersona(ResultSet rs) throws SQLException {
+        return new PersonaExistente(rs.getLong("id_persona"), rs.getLong("pais_documento_id"),
+                rs.getLong("tipo_documento_id"), rs.getString("rut_dni"), rs.getString("nombre_completo"),
+                rs.getString("email"), rs.getString("telefono"));
     }
 
     @Transactional
@@ -121,19 +187,32 @@ public class PasajeroService {
             auditar(actor, ahora, "LIMITADA", 0);
             return new Busqueda(true, List.of(), request.pagina(), false);
         }
+        String textoRaw = request.texto().trim();
+        String texto = patronLike(textoRaw);
+        String docLimpio = request.campo() == BusquedaPasajeroRequest.Campo.DOCUMENTO
+                ? NormalizadorPasajero.limpiarDocumentoParaBusqueda(textoRaw)
+                : "";
+        boolean busquedaDocumentoDual = request.campo() == BusquedaPasajeroRequest.Campo.DOCUMENTO
+                && !docLimpio.isEmpty() && !docLimpio.equalsIgnoreCase(textoRaw);
         String campo = switch (request.campo()) {
             case NOMBRE -> "LOWER(p.nombre_completo) LIKE LOWER(?) ESCAPE '!'";
-            case DOCUMENTO -> "LOWER(p.rut_dni) LIKE LOWER(?) ESCAPE '!'";
+            case DOCUMENTO -> busquedaDocumentoDual
+                    ? "(LOWER(p.rut_dni) LIKE LOWER(?) ESCAPE '!' OR LOWER(REPLACE(REPLACE(p.rut_dni, '.', ''), ' ', '')) LIKE LOWER(?) ESCAPE '!')"
+                    : "LOWER(p.rut_dni) LIKE LOWER(?) ESCAPE '!'";
             case CORREO -> "LOWER(p.email) LIKE LOWER(?) ESCAPE '!'";
             case EMPRESA -> "(LOWER(e.razon_social) LIKE LOWER(?) ESCAPE '!' OR LOWER(e.rut_empresa) LIKE LOWER(?) ESCAPE '!')";
         };
-        String texto = "%" + request.texto().trim().replace("!", "!!").replace("%", "!%").replace("_", "!_") + "%";
         long offset = (long) request.pagina() * request.tamano();
         String sql = CONSULTA + " WHERE " + campo
                 + " ORDER BY p.nombre_completo, pa.id_pasajero OFFSET ? ROWS FETCH NEXT ? ROWS ONLY";
-        Object[] parametros = request.campo() == BusquedaPasajeroRequest.Campo.EMPRESA
-                ? new Object[]{texto, texto, offset, request.tamano() + 1}
-                : new Object[]{texto, offset, request.tamano() + 1};
+        Object[] parametros;
+        if (request.campo() == BusquedaPasajeroRequest.Campo.EMPRESA) {
+            parametros = new Object[]{texto, texto, offset, request.tamano() + 1};
+        } else if (busquedaDocumentoDual) {
+            parametros = new Object[]{texto, patronLike(docLimpio), offset, request.tamano() + 1};
+        } else {
+            parametros = new Object[]{texto, offset, request.tamano() + 1};
+        }
         List<Pasajero> encontrados = jdbc.query(sql, (rs, row) -> mapear(rs), parametros);
         boolean hayMas = encontrados.size() > request.tamano();
         List<Pasajero> pagina = hayMas ? List.copyOf(encontrados.subList(0, request.tamano())) : encontrados;
@@ -159,22 +238,39 @@ public class PasajeroService {
                 rs.getString("email"), rs.getString("telefono"), rs.getLong("id_empresa"), rs.getString("razon_social"));
     }
 
+    private String patronLike(String valor) {
+        return "%" + valor.replace("!", "!!").replace("%", "!%").replace("_", "!_") + "%";
+    }
+
     private void auditar(Long actor, OffsetDateTime fecha, String resultado, int cantidad) {
         jdbc.update("INSERT INTO auditoria_busqueda_pasajeros (actor_id, fecha_evento, resultado, cantidad) VALUES (?, ?, ?, ?)",
                 actor, fecha, resultado, cantidad);
     }
 
-    private OffsetDateTime bloquearYValidar(IdentidadSesion identidad) {
-        if (identidad == null || identidad.usuarioId() == null || identidad.usuarioId() <= 0
-                || identidad.sesionId() == null || identidad.sesionId().isBlank()
-                || identidad.jwtExpiraEn() == null) {
-            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Sesion invalida");
-        }
+    OffsetDateTime bloquearYValidar(IdentidadSesion identidad) {
+        validarIdentidadBasica(identidad);
         List<Long> bloqueados = jdbc.queryForList(
                 "SELECT id_usuario FROM usuarios WHERE id_usuario = ? FOR UPDATE", Long.class, identidad.usuarioId());
         if (bloqueados.isEmpty()) {
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Sesion invalida");
         }
+        return validarSesionActual(identidad);
+    }
+
+    OffsetDateTime validarSesionSoloLectura(IdentidadSesion identidad) {
+        validarIdentidadBasica(identidad);
+        return validarSesionActual(identidad);
+    }
+
+    void validarIdentidadBasica(IdentidadSesion identidad) {
+        if (identidad == null || identidad.usuarioId() == null || identidad.usuarioId() <= 0
+                || identidad.sesionId() == null || identidad.sesionId().isBlank()
+                || identidad.jwtExpiraEn() == null) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Sesion invalida");
+        }
+    }
+
+    private OffsetDateTime validarSesionActual(IdentidadSesion identidad) {
         OffsetDateTime ahora = reloj.ahora();
         Integer validas = jdbc.queryForObject("""
                 SELECT COUNT(*) FROM sesiones_usuario s
@@ -217,6 +313,10 @@ public class PasajeroService {
     private ResponseStatusException conflicto() {
         return new ResponseStatusException(HttpStatus.CONFLICT, "Persona o pasajero ya registrado o con datos diferentes");
     }
+
+    record SolicitudNormalizada(String nombreCompleto, long paisDocumentoId, long tipoDocumentoId,
+                                String codigoTipo, String numeroDocumento, String email,
+                                String telefono, long empresaId) {}
 
     private record PersonaExistente(long id, long pais, long tipo, String documento, String nombre,
                                    String email, String telefono) {}
