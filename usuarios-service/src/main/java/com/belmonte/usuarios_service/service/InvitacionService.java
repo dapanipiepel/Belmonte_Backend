@@ -12,6 +12,7 @@ import com.belmonte.usuarios_service.security.TokenUtil;
 import jakarta.validation.constraints.Email;
 import java.nio.charset.StandardCharsets;
 import java.time.OffsetDateTime;
+import java.util.List;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
@@ -45,22 +46,15 @@ public class InvitacionService {
     }
 
     @Transactional
+    public OffsetDateTime exigirSesionAdminVigente(IdentidadSesion actor) {
+        return verificarSesionAdmin(actor).ahora();
+    }
+
+    @Transactional
     public Enlace emitir(IdentidadSesion actor, long personaId, long rolId) {
-        if (actor == null || actor.usuarioId() == null || actor.sesionId() == null || actor.jwtExpiraEn() == null) {
-            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Sesion invalida");
-        }
-        Usuario creador = usuarios.findForUpdate(actor.usuarioId())
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Sesion invalida"));
-        OffsetDateTime ahora = reloj.ahora();
-        Integer validas = jdbc.queryForObject("""
-                SELECT COUNT(*) FROM sesiones_usuario s JOIN usuarios u ON u.id_usuario = s.usuario_id
-                JOIN roles r ON r.id_rol = u.rol_id
-                WHERE s.sesion_id = ? AND s.usuario_id = ? AND s.activa = 1
-                  AND s.fecha_expiracion_instante > ? AND u.activo = 1 AND r.nombre_rol = 'ADMINISTRADOR'
-                """, Integer.class, actor.sesionId(), actor.usuarioId(), ahora);
-        if (!actor.jwtExpiraEn().isAfter(ahora) || validas == null || validas != 1) {
-            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Sesion invalida");
-        }
+        SesionAdminVerificada verificada = verificarSesionAdmin(actor);
+        Usuario creador = verificada.creador();
+        OffsetDateTime ahora = verificada.ahora();
         Persona persona = personas.findForUpdate(personaId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Persona no encontrada"));
         if (usuarios.existsByPersona_IdPersona(personaId)) {
@@ -82,8 +76,60 @@ public class InvitacionService {
         invitacion.setTokenHash(tokens.hashTokenSHA256(token));
         invitacion.setFechaCreacion(ahora);
         invitacion.setFechaExpiracion(ahora.plusHours(48));
-        invitaciones.save(invitacion);
-        return new Enlace(email, token, invitacion.getFechaExpiracion());
+        Invitacion guardada = invitaciones.save(invitacion);
+        return new Enlace(guardada.getIdInvitacion(), email, token, guardada.getFechaExpiracion());
+    }
+
+    @Transactional
+    public Revocacion revocarPorId(IdentidadSesion actor, long invitacionId) {
+        if (invitacionId <= 0) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invitacion invalida");
+        }
+        OffsetDateTime ahora = verificarSesionAdmin(actor).ahora();
+        Invitacion preliminar = invitaciones.findById(invitacionId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Invitacion no encontrada"));
+        if (preliminar.getPersona() != null) {
+            personas.findForUpdate(preliminar.getPersona().getIdPersona());
+        }
+        Invitacion invitacion = invitaciones.findForUpdate(invitacionId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Invitacion no encontrada"));
+        if (invitacion.isUsada()) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "La invitacion ya fue utilizada");
+        }
+        if (!invitacion.isRevocada()) {
+            invitacion.setRevocada(true);
+            invitacion.setFechaRevocacion(ahora);
+        }
+        return new Revocacion(invitacion.getIdInvitacion(), true, invitacion.getFechaRevocacion());
+    }
+
+    @Transactional
+    public int revocarPorPersona(IdentidadSesion actor, long personaId) {
+        if (personaId <= 0) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Persona invalida");
+        }
+        OffsetDateTime ahora = verificarSesionAdmin(actor).ahora();
+        personas.findForUpdate(personaId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Persona no encontrada"));
+        return invitaciones.revocarPendientesPorPersona(personaId, ahora);
+    }
+
+    @Transactional
+    public List<ResumenInvitacion> listar(IdentidadSesion actor, Long personaId) {
+        if (personaId != null && personaId <= 0) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Persona invalida");
+        }
+        OffsetDateTime ahora = verificarSesionAdmin(actor).ahora();
+        List<Invitacion> registros;
+        if (personaId != null) {
+            if (!personas.existsById(personaId)) {
+                throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Persona no encontrada");
+            }
+            registros = invitaciones.findByPersona_IdPersonaOrderByIdInvitacionDesc(personaId);
+        } else {
+            registros = invitaciones.findAllByOrderByIdInvitacionDesc();
+        }
+        return registros.stream().map(inv -> mapearResumen(inv, ahora)).toList();
     }
 
     @Transactional
@@ -97,7 +143,7 @@ public class InvitacionService {
         Persona persona = personas.findForUpdate(personaId).orElseThrow(this::invalida);
         Invitacion invitacion = invitaciones.findByTokenHash(hash).orElseThrow(this::invalida);
         OffsetDateTime ahora = reloj.ahora();
-        if (invitacion.isUsada() || ahora.isBefore(invitacion.getFechaCreacion())
+        if (invitacion.isUsada() || invitacion.isRevocada() || ahora.isBefore(invitacion.getFechaCreacion())
                 || !ahora.isBefore(invitacion.getFechaExpiracion())
                 || !persona.getEmail().equals(invitacion.getEmailDestinatario())
                 || !invitaciones.findUltimaIdPorPersona(personaId).orElseThrow(this::invalida)
@@ -117,13 +163,85 @@ public class InvitacionService {
         invitacion.setFechaUso(ahora);
     }
 
+    private SesionAdminVerificada verificarSesionAdmin(IdentidadSesion actor) {
+        if (actor == null || actor.usuarioId() == null || actor.sesionId() == null || actor.jwtExpiraEn() == null) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Sesion invalida");
+        }
+        Usuario creador = usuarios.findForUpdate(actor.usuarioId())
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Sesion invalida"));
+        OffsetDateTime ahora = reloj.ahora();
+        Integer validas = jdbc.queryForObject("""
+                SELECT COUNT(*) FROM sesiones_usuario s JOIN usuarios u ON u.id_usuario = s.usuario_id
+                JOIN roles r ON r.id_rol = u.rol_id
+                WHERE s.sesion_id = ? AND s.usuario_id = ? AND s.activa = 1
+                  AND s.fecha_expiracion_instante > ? AND u.activo = 1 AND r.nombre_rol = 'ADMINISTRADOR'
+                """, Integer.class, actor.sesionId(), actor.usuarioId(), ahora);
+        if (!actor.jwtExpiraEn().isAfter(ahora) || validas == null || validas != 1) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Sesion invalida");
+        }
+        return new SesionAdminVerificada(creador, ahora);
+    }
+
+    private ResumenInvitacion mapearResumen(Invitacion inv, OffsetDateTime ahora) {
+        Long personaId = inv.getPersona() == null ? null : inv.getPersona().getIdPersona();
+        String estado;
+        if (inv.isUsada()) {
+            estado = "USADA";
+        } else if (inv.isRevocada()) {
+            estado = "REVOCADA";
+        } else if (personaId == null) {
+            estado = "LEGADA";
+        } else if (!ahora.isBefore(inv.getFechaExpiracion())) {
+            estado = "VENCIDA";
+        } else {
+            boolean esUltimaPersona = invitaciones.findUltimaIdPorPersona(personaId)
+                    .map(id -> id.equals(inv.getIdInvitacion())).orElse(false);
+            boolean mismoCorreo = inv.getPersona().getEmail().equals(inv.getEmailDestinatario());
+            boolean esUltimoCorreo = invitaciones.findUltimaIdPorEmail(inv.getEmailDestinatario())
+                    .map(id -> id.equals(inv.getIdInvitacion())).orElse(false);
+            boolean yaTieneCuenta = usuarios.existsByPersona_IdPersona(personaId);
+            estado = (esUltimaPersona && mismoCorreo && esUltimoCorreo && !yaTieneCuenta)
+                    ? "PENDIENTE" : "REEMPLAZADA";
+        }
+        return new ResumenInvitacion(
+                inv.getIdInvitacion(),
+                personaId,
+                inv.getEmailDestinatario(),
+                inv.getRol().getNombreRol(),
+                inv.getFechaCreacion(),
+                inv.getFechaExpiracion(),
+                estado,
+                inv.isUsada(),
+                inv.getFechaUso(),
+                inv.isRevocada(),
+                inv.getFechaRevocacion());
+    }
+
     private ResponseStatusException invalida() {
         return new ResponseStatusException(HttpStatus.BAD_REQUEST, "Enlace o contrasena invalidos");
     }
 
     private record Correo(@Email String email) {}
+    private record SesionAdminVerificada(Usuario creador, OffsetDateTime ahora) {}
 
-    public record Enlace(String email, String token, OffsetDateTime fechaExpiracion) {
-        @Override public String toString() { return "Enlace[fechaExpiracion=" + fechaExpiracion + "]"; }
+    public record Enlace(Long idInvitacion, String email, String token, OffsetDateTime fechaExpiracion) {
+        @Override public String toString() {
+            return "Enlace[idInvitacion=" + idInvitacion + ", fechaExpiracion=" + fechaExpiracion + "]";
+        }
     }
+
+    public record Revocacion(Long idInvitacion, boolean revocada, OffsetDateTime fechaRevocacion) {}
+
+    public record ResumenInvitacion(
+            Long idInvitacion,
+            Long personaId,
+            String emailDestinatario,
+            String rol,
+            OffsetDateTime fechaCreacion,
+            OffsetDateTime fechaExpiracion,
+            String estado,
+            boolean usada,
+            OffsetDateTime fechaUso,
+            boolean revocada,
+            OffsetDateTime fechaRevocacion) {}
 }

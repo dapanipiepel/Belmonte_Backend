@@ -32,6 +32,9 @@ public class SesionUsuario {
     @Column(name = "fecha_expiracion_instante")
     private OffsetDateTime fechaExpiracionInstante;
 
+    @Column(name = "fecha_revocacion")
+    private OffsetDateTime fechaRevocacion;
+
     @Column(name = "activa", nullable = false)
     private Integer activa = 1;
 
@@ -76,6 +79,14 @@ public class SesionUsuario {
 
     public void setFechaExpiracionInstante(OffsetDateTime fechaExpiracionInstante) {
         this.fechaExpiracionInstante = fechaExpiracionInstante;
+    }
+
+    public OffsetDateTime getFechaRevocacion() {
+        return fechaRevocacion;
+    }
+
+    public void setFechaRevocacion(OffsetDateTime fechaRevocacion) {
+        this.fechaRevocacion = fechaRevocacion;
     }
 
     public boolean vigenteEn(Instant ahora) {

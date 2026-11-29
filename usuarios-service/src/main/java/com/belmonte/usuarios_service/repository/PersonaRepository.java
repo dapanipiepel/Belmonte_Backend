@@ -13,6 +13,11 @@ public interface PersonaRepository extends JpaRepository<Persona, Long> {
 
     boolean existsByEmail(String email);
 
+    Optional<Persona> findByEmailIgnoreCase(String email);
+
+    Optional<Persona> findByPaisDocumento_IdPaisAndTipoDocumento_IdTipoDocumentoAndRutDni(
+            Long idPais, Long idTipoDocumento, String rutDni);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select p from Persona p where p.idPersona = :id")
     Optional<Persona> findForUpdate(@Param("id") Long id);

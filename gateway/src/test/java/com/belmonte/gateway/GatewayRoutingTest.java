@@ -115,8 +115,9 @@ class GatewayRoutingTest {
 
     @Test
     void routesIdentityPostsWithoutExposingInternalSessionValidation() throws Exception {
-        for (String path : List.of("/api/invitaciones", "/api/auth/activar",
-                "/api/auth/recuperacion", "/api/auth/recuperacion/cambiar")) {
+        for (String path : List.of("/api/invitaciones", "/api/invitaciones/1/revocar",
+                "/api/auth/activar", "/api/auth/recuperacion", "/api/auth/recuperacion/cambiar",
+                "/api/auth/renovar", "/api/auth/sesiones/revocar-otras", "/api/usuarios/correo-prueba")) {
             HttpRequest request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path))
                     .header("Content-Type", "application/json")
                     .POST(HttpRequest.BodyPublishers.ofString("{}")).build();
@@ -125,6 +126,8 @@ class GatewayRoutingTest {
             assertEquals(200, response.statusCode());
             assertEquals("usuarios:POST:" + path + ":application/json:{}", response.body());
         }
+        assertResponse("/api/auth/sesiones", 200, "usuarios:/api/auth/sesiones");
+        assertResponse("/api/auth/sesiones/test-id", 200, "usuarios:/api/auth/sesiones/test-id");
         assertEquals(404, send("/api/auth/sessions/activa/validate").statusCode());
     }
 

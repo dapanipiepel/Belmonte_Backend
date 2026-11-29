@@ -44,6 +44,13 @@ public class Invitacion {
     @Column(name = "fecha_uso", nullable = true)
     private OffsetDateTime fechaUso;
 
+    @Convert(converter = org.hibernate.type.NumericBooleanConverter.class)
+    @Column(name = "revocada", nullable = false)
+    private boolean revocada;
+
+    @Column(name = "fecha_revocacion", nullable = true)
+    private OffsetDateTime fechaRevocacion;
+
     // Getters and Setters
     public Long getIdInvitacion() {
         return idInvitacion;
@@ -123,5 +130,21 @@ public class Invitacion {
 
     public void setFechaUso(OffsetDateTime fechaUso) {
         this.fechaUso = fechaUso;
+    }
+
+    public boolean isRevocada() {
+        return revocada;
+    }
+
+    public void setRevocada(boolean revocada) {
+        this.revocada = revocada;
+    }
+
+    public OffsetDateTime getFechaRevocacion() {
+        return fechaRevocacion;
+    }
+
+    public void setFechaRevocacion(OffsetDateTime fechaRevocacion) {
+        this.fechaRevocacion = fechaRevocacion;
     }
 }

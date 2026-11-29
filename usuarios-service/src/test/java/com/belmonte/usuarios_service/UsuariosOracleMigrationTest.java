@@ -171,8 +171,113 @@ class UsuariosOracleMigrationTest {
             verificarInvitacionesV12YConcurrenciaActivacion(context);
             verificarEmpresas(context);
             verificarPasajeros(context);
+            verificarRenovacionGestionSesionesYRevocacionV15(context);
             verificarServicioRecuperacion(context);
         }
+    }
+
+    private void verificarRenovacionGestionSesionesYRevocacionV15(ConfigurableApplicationContext context) throws Exception {
+        var jdbc = context.getBean(JdbcTemplate.class);
+        var jwtService = context.getBean(JwtService.class);
+        var invitaciones = context.getBean(InvitacionService.class);
+        var mapper = context.getBean(ObjectMapper.class);
+        int port = Objects.requireNonNull(context.getEnvironment().getProperty("local.server.port", Integer.class));
+        var http = HttpClient.newHttpClient();
+
+        // 1. Verificar restriccion V15 chk_inv_revocada en Oracle
+        assertThrows(org.springframework.dao.DataIntegrityViolationException.class, () -> jdbc.update(
+                "UPDATE invitaciones SET revocada = 1, fecha_revocacion = SYSTIMESTAMP WHERE usada = 1"));
+        assertThrows(org.springframework.dao.DataIntegrityViolationException.class, () -> jdbc.update(
+                "UPDATE invitaciones SET revocada = 1, fecha_revocacion = NULL WHERE usada = 0"));
+
+        // 2. Login + renovacion concurrente y trazabilidad de fecha_revocacion en Oracle
+        var loginReq = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/api/auth/login"))
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(
+                        "{\"email\":\"usuario-pasajeros@example.invalid\",\"password\":\"password\"}")).build();
+        var login1 = http.send(loginReq, HttpResponse.BodyHandlers.ofString());
+        assertEquals(200, login1.statusCode());
+        String token1 = mapper.readTree(login1.body()).get("accessToken").asString();
+        String sesion1 = jwtService.parseToken(token1).get("sessionId", String.class);
+
+        var login2 = http.send(loginReq, HttpResponse.BodyHandlers.ofString());
+        assertEquals(200, login2.statusCode());
+        String token2 = mapper.readTree(login2.body()).get("accessToken").asString();
+
+        var renovarReq = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/api/auth/renovar"))
+                .header("Authorization", "Bearer " + token1)
+                .POST(HttpRequest.BodyPublishers.noBody()).build();
+        var renovarResp = http.send(renovarReq, HttpResponse.BodyHandlers.ofString());
+        assertEquals(200, renovarResp.statusCode());
+        String tokenRenovado = mapper.readTree(renovarResp.body()).get("accessToken").asString();
+        String sesionRenovada = jwtService.parseToken(tokenRenovado).get("sessionId", String.class);
+        assertEquals(1, jdbc.queryForObject(
+                "SELECT COUNT(*) FROM sesiones_usuario WHERE sesion_id = ? AND activa = 0 AND fecha_revocacion IS NOT NULL",
+                Integer.class, sesion1));
+        assertEquals(401, http.send(renovarReq, HttpResponse.BodyHandlers.discarding()).statusCode());
+
+        // Concurrencia de renovacion con el mismo token en Oracle
+        CountDownLatch inicio = new CountDownLatch(1);
+        var tokenFinal = new AtomicReference<String>();
+        try (var executor = Executors.newFixedThreadPool(2)) {
+            var tarea = (java.util.concurrent.Callable<Integer>) () -> {
+                inicio.await();
+                var req = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/api/auth/renovar"))
+                        .header("Authorization", "Bearer " + tokenRenovado)
+                        .POST(HttpRequest.BodyPublishers.noBody()).build();
+                var resp = http.send(req, HttpResponse.BodyHandlers.ofString());
+                if (resp.statusCode() == 200) {
+                    tokenFinal.set(mapper.readTree(resp.body()).get("accessToken").asString());
+                }
+                return resp.statusCode();
+            };
+            var f1 = executor.submit(tarea);
+            var f2 = executor.submit(tarea);
+            inicio.countDown();
+            assertEquals(List.of(200, 401), java.util.stream.Stream.of(
+                    f1.get(20, TimeUnit.SECONDS), f2.get(20, TimeUnit.SECONDS)).sorted().toList());
+        }
+        String tokenActivo = Objects.requireNonNull(tokenFinal.get());
+        assertEquals(1, jdbc.queryForObject(
+                "SELECT COUNT(*) FROM sesiones_usuario WHERE sesion_id = ? AND activa = 0 AND fecha_revocacion IS NOT NULL",
+                Integer.class, sesionRenovada));
+
+        // 3. Listado de sesiones y revocacion de otras sesiones
+        var listarResp = http.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/api/auth/sesiones"))
+                .header("Authorization", "Bearer " + tokenActivo).GET().build(), HttpResponse.BodyHandlers.ofString());
+        assertEquals(200, listarResp.statusCode());
+        assertTrue(mapper.readTree(listarResp.body()).get("sesiones").size() >= 2);
+
+        var revocarOtrasResp = http.send(HttpRequest.newBuilder(
+                        URI.create("http://127.0.0.1:" + port + "/api/auth/sesiones/revocar-otras"))
+                .header("Authorization", "Bearer " + tokenActivo)
+                .POST(HttpRequest.BodyPublishers.noBody()).build(), HttpResponse.BodyHandlers.ofString());
+        assertEquals(200, revocarOtrasResp.statusCode());
+        assertTrue(mapper.readTree(revocarOtrasResp.body()).get("sesionesRevocadas").asInt() >= 1);
+        assertEquals(401, http.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/api/auth/sesiones"))
+                .header("Authorization", "Bearer " + token2).GET().build(), HttpResponse.BodyHandlers.discarding()).statusCode());
+
+        // 4. Revocacion de invitacion en Oracle (V15) impide activacion
+        long pais = jdbc.queryForObject("SELECT id_pais FROM paises WHERE nombre_pais = 'Pais pasajeros Oracle'", Long.class);
+        long tipo = jdbc.queryForObject("SELECT id_tipo_documento FROM tipos_documento WHERE codigo_tipo = 'ORACLE-PAS'", Long.class);
+        long rol = jdbc.queryForObject("SELECT id_rol FROM roles WHERE nombre_rol = 'SOLICITANTE'", Long.class);
+        jdbc.update("INSERT INTO personas (pais_documento_id, tipo_documento_id, rut_dni, nombre_completo, email) "
+                + "VALUES (?, ?, 'ORACLE-REV1', 'Persona Revocada', 'revocada-oracle@example.invalid')", pais, tipo);
+        long personaRevId = jdbc.queryForObject(
+                "SELECT id_persona FROM personas WHERE email = 'revocada-oracle@example.invalid'", Long.class);
+        var claims = jwtService.parseToken(tokenActivo);
+        var actorAdmin = new IdentidadSesion(
+                ((Number) claims.get("usuarioId")).longValue(),
+                claims.get("sessionId", String.class),
+                claims.getExpiration().toInstant().atOffset(java.time.ZoneOffset.UTC));
+        var enlace = invitaciones.emitir(actorAdmin, personaRevId, rol);
+        var rev = invitaciones.revocarPorId(actorAdmin, enlace.idInvitacion());
+        assertTrue(rev.revocada());
+        assertEquals(400, assertThrows(ResponseStatusException.class,
+                () -> invitaciones.activar(enlace.token(), "ClaveValida123")).getStatusCode().value());
+        var resumenes = invitaciones.listar(actorAdmin, personaRevId);
+        assertEquals(1, resumenes.size());
+        assertEquals("REVOCADA", resumenes.get(0).estado());
     }
 
     private void verificarServicioRecuperacion(ConfigurableApplicationContext context) throws Exception {

@@ -9,17 +9,22 @@ import com.belmonte.usuarios_service.repository.PersonaRepository;
 import com.belmonte.usuarios_service.repository.RolRepository;
 import com.belmonte.usuarios_service.repository.UsuarioRepository;
 import com.belmonte.usuarios_service.repository.SesionUsuarioRepository;
+import com.belmonte.usuarios_service.security.IdentidadSesion;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.LockModeType;
+import java.nio.charset.StandardCharsets;
 import java.time.LocalDateTime;
 import java.time.Instant;
+import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -36,6 +41,7 @@ public class UsuarioService {
     private final JwtService jwtService;
     private final EntityManager entityManager;
     private final RelojBaseDatos reloj;
+    private final boolean altaDirectaHabilitada;
 
     private final BCryptPasswordEncoder passwordEncoder =
             new BCryptPasswordEncoder();
@@ -47,7 +53,8 @@ public class UsuarioService {
             SesionUsuarioRepository sesionUsuarioRepository,
             JwtService jwtService,
             EntityManager entityManager,
-            RelojBaseDatos reloj) {
+            RelojBaseDatos reloj,
+            @Value("${belmonte.usuarios.alta-directa-habilitada:true}") boolean altaDirectaHabilitada) {
 
         this.usuarioRepository = usuarioRepository;
         this.personaRepository = personaRepository;
@@ -56,10 +63,18 @@ public class UsuarioService {
         this.jwtService = jwtService;
         this.entityManager = entityManager;
         this.reloj = reloj;
+        this.altaDirectaHabilitada = altaDirectaHabilitada;
     }
 
     @Transactional
     public Usuario registrarUsuario(Usuario usuario) {
+
+        if (!altaDirectaHabilitada) {
+            throw new ResponseStatusException(
+                    HttpStatus.FORBIDDEN,
+                    "Alta directa de usuarios deshabilitada; utilice invitaciones"
+            );
+        }
 
         if (usuario.getIdUsuario() != null) {
             throw new ResponseStatusException(
@@ -69,7 +84,8 @@ public class UsuarioService {
         }
 
         if (usuario.getPersona() == null
-                || usuario.getPersona().getIdPersona() == null) {
+                || usuario.getPersona().getIdPersona() == null
+                || usuario.getPersona().getIdPersona() <= 0) {
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST,
                     "Debe indicar una persona"
@@ -77,7 +93,8 @@ public class UsuarioService {
         }
 
         if (usuario.getRol() == null
-                || usuario.getRol().getIdRol() == null) {
+                || usuario.getRol().getIdRol() == null
+                || usuario.getRol().getIdRol() <= 0) {
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST,
                     "Debe indicar un rol"
@@ -85,10 +102,19 @@ public class UsuarioService {
         }
 
         if (usuario.getPassword() == null
-                || usuario.getPassword().isBlank()) {
+                || usuario.getPassword().isBlank()
+                || usuario.getPassword().getBytes(StandardCharsets.UTF_8).length > 72) {
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST,
-                    "La contrasena es obligatoria"
+                    "La contrasena es obligatoria y admite hasta 72 bytes UTF-8"
+            );
+        }
+
+        Integer estadoSolicitado = usuario.getActivo();
+        if (estadoSolicitado != null && estadoSolicitado != 0 && estadoSolicitado != 1) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "El estado activo debe ser 0 o 1"
             );
         }
 
@@ -106,8 +132,8 @@ public class UsuarioService {
                         "El rol no existe"
                 ));
 
-        if (usuarioRepository.existsByPersona_Email(
-                persona.getEmail())) {
+        if (usuarioRepository.existsByPersona_IdPersona(persona.getIdPersona())
+                || usuarioRepository.existsByPersona_Email(persona.getEmail())) {
             throw new ResponseStatusException(
                     HttpStatus.CONFLICT,
                     "Esta persona ya tiene un usuario registrado"
@@ -121,7 +147,7 @@ public class UsuarioService {
                 passwordEncoder.encode(usuario.getPassword())
         );
 
-        usuario.setActivo(1);
+        usuario.setActivo(estadoSolicitado == null ? 1 : estadoSolicitado);
 
         return usuarioRepository.save(usuario);
     }
@@ -151,7 +177,139 @@ public java.util.List<Usuario> listarUsuarios() {
                     HttpStatus.UNAUTHORIZED, "La cuenta esta desactivada");
         }
 
-        Instant instanteInicio = reloj.ahora().toInstant();
+        return crearRespuestaSesion(usuario, reloj.ahora().toInstant());
+    }
+
+    @Transactional
+    public Map<String, Object> renovarSesion(IdentidadSesion actor) {
+        validarIdentidad(actor);
+        Usuario usuario = usuarioRepository.findForUpdate(actor.usuarioId())
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Sesion invalida"));
+        entityManager.refresh(usuario, LockModeType.PESSIMISTIC_WRITE);
+
+        OffsetDateTime ahora = reloj.ahora();
+        Instant instanteAhora = ahora.toInstant();
+        exigirSesionActualVigente(usuario, actor, instanteAhora);
+
+        int revocadas = sesionUsuarioRepository.revokeActiveBySesionIdAndUsuarioId(
+                actor.sesionId(), actor.usuarioId(), ahora);
+        if (revocadas != 1) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Sesion revocada o vencida");
+        }
+
+        return crearRespuestaSesion(usuario, instanteAhora);
+    }
+
+    @Transactional(readOnly = true)
+    public List<ResumenSesion> listarSesionesPropias(IdentidadSesion actor) {
+        validarIdentidad(actor);
+        Usuario usuario = usuarioRepository.findById(actor.usuarioId())
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Sesion invalida"));
+        OffsetDateTime ahora = reloj.ahora();
+        Instant instanteAhora = ahora.toInstant();
+        if (!Integer.valueOf(1).equals(usuario.getActivo())
+                || actor.jwtExpiraEn() == null
+                || !actor.jwtExpiraEn().toInstant().isAfter(instanteAhora)) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Sesion revocada o vencida");
+        }
+        boolean actualActiva = sesionUsuarioRepository.findBySesionIdAndActiva(actor.sesionId(), 1)
+                .filter(s -> Objects.equals(s.getUsuario().getIdUsuario(), actor.usuarioId()))
+                .filter(s -> s.vigenteEn(instanteAhora))
+                .isPresent();
+        if (!actualActiva) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Sesion revocada o vencida");
+        }
+        return sesionUsuarioRepository.findVigentesByUsuarioId(actor.usuarioId(), ahora)
+                .stream()
+                .map(s -> new ResumenSesion(
+                        s.getSesionId(),
+                        s.getFechaInicio(),
+                        s.getFechaExpiracionInstante(),
+                        s.getSesionId().equals(actor.sesionId())))
+                .toList();
+    }
+
+    @Transactional
+    public int revocarOtrasSesiones(IdentidadSesion actor) {
+        validarIdentidad(actor);
+        Usuario usuario = usuarioRepository.findForUpdate(actor.usuarioId())
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Sesion invalida"));
+        entityManager.refresh(usuario, LockModeType.PESSIMISTIC_WRITE);
+
+        OffsetDateTime ahora = reloj.ahora();
+        exigirSesionActualVigente(usuario, actor, ahora.toInstant());
+        return sesionUsuarioRepository.revokeOthersByUsuarioId(actor.usuarioId(), actor.sesionId(), ahora);
+    }
+
+    @Transactional
+    public boolean revocarSesionPropia(IdentidadSesion actor, String sesionIdObjetivo) {
+        validarIdentidad(actor);
+        String objetivo = validarSesionId(sesionIdObjetivo);
+        Usuario usuario = usuarioRepository.findForUpdate(actor.usuarioId())
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Sesion invalida"));
+        entityManager.refresh(usuario, LockModeType.PESSIMISTIC_WRITE);
+
+        OffsetDateTime ahora = reloj.ahora();
+        exigirSesionActualVigente(usuario, actor, ahora.toInstant());
+
+        sesionUsuarioRepository.findBySesionIdAndUsuario_IdUsuario(objetivo, actor.usuarioId())
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Sesion no encontrada"));
+        return sesionUsuarioRepository.revokeActiveBySesionIdAndUsuarioId(objetivo, actor.usuarioId(), ahora) > 0;
+    }
+
+    @Transactional(readOnly = true)
+    public List<ResumenSesion> listarSesionesUsuario(Long usuarioId, String sesionActorId) {
+        if (usuarioId == null || usuarioId <= 0) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Usuario invalido");
+        }
+        if (!usuarioRepository.existsById(usuarioId)) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Usuario no encontrado");
+        }
+        OffsetDateTime ahora = reloj.ahora();
+        return sesionUsuarioRepository.findVigentesByUsuarioId(usuarioId, ahora)
+                .stream()
+                .map(s -> new ResumenSesion(
+                        s.getSesionId(),
+                        s.getFechaInicio(),
+                        s.getFechaExpiracionInstante(),
+                        Objects.equals(s.getSesionId(), sesionActorId)))
+                .toList();
+    }
+
+    @Transactional
+    public boolean revocarSesionUsuario(Long usuarioId, String sesionIdObjetivo) {
+        if (usuarioId == null || usuarioId <= 0) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Usuario invalido");
+        }
+        String objetivo = validarSesionId(sesionIdObjetivo);
+        if (usuarioRepository.findForUpdate(usuarioId).isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Usuario no encontrado");
+        }
+        sesionUsuarioRepository.findBySesionIdAndUsuario_IdUsuario(objetivo, usuarioId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Sesion no encontrada"));
+        return sesionUsuarioRepository.revokeActiveBySesionIdAndUsuarioId(objetivo, usuarioId, reloj.ahora()) > 0;
+    }
+
+    @Transactional
+    public int revocarSesiones(Long usuarioId) {
+        if (usuarioId == null || usuarioId <= 0) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Usuario invalido");
+        }
+        if (usuarioRepository.findForUpdate(usuarioId).isEmpty()) {
+            return 0;
+        }
+        return sesionUsuarioRepository.revokeAllByUsuarioIdWithTimestamp(usuarioId, reloj.ahora());
+    }
+
+    @Transactional
+    public void cerrarSesion(String sesionId) {
+        var usuarioId = sesionUsuarioRepository.findUsuarioIdBySesionId(sesionId).orElse(null);
+        if (usuarioId != null && usuarioRepository.findForUpdate(usuarioId).isPresent()) {
+            sesionUsuarioRepository.revokeActiveBySesionIdAndUsuarioId(sesionId, usuarioId, reloj.ahora());
+        }
+    }
+
+    private Map<String, Object> crearRespuestaSesion(Usuario usuario, Instant instanteInicio) {
         LocalDateTime started = LocalDateTime.ofInstant(instanteInicio, ZoneId.systemDefault());
         SesionUsuario session = new SesionUsuario();
         session.setSesionId(UUID.randomUUID().toString());
@@ -177,20 +335,38 @@ public java.util.List<Usuario> listarUsuarios() {
                         "activo", usuario.getActivo()));
     }
 
-    @Transactional
-    public int revocarSesiones(Long usuarioId) {
-        if (usuarioRepository.findForUpdate(usuarioId).isEmpty()) {
-            return 0;
+    private void exigirSesionActualVigente(Usuario usuario, IdentidadSesion actor, Instant instanteAhora) {
+        if (!Integer.valueOf(1).equals(usuario.getActivo())
+                || actor.jwtExpiraEn() == null
+                || !actor.jwtExpiraEn().toInstant().isAfter(instanteAhora)) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Sesion revocada o vencida");
         }
-        return sesionUsuarioRepository.revokeAllByUsuarioId(usuarioId);
+        SesionUsuario sesionActual = sesionUsuarioRepository.findById(actor.sesionId())
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Sesion revocada o vencida"));
+        entityManager.refresh(sesionActual);
+        if (!Objects.equals(sesionActual.getUsuario().getIdUsuario(), actor.usuarioId())
+                || !Integer.valueOf(1).equals(sesionActual.getActiva())
+                || !sesionActual.vigenteEn(instanteAhora)) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Sesion revocada o vencida");
+        }
     }
 
-    @Transactional
-    public void cerrarSesion(String sesionId) {
-        var usuarioId = sesionUsuarioRepository.findUsuarioIdBySesionId(sesionId).orElse(null);
-        if (usuarioId != null && usuarioRepository.findForUpdate(usuarioId).isPresent()) {
-            sesionUsuarioRepository.revokeBySesionIdAndUsuarioId(sesionId, usuarioId);
+    private void validarIdentidad(IdentidadSesion actor) {
+        if (actor == null || actor.usuarioId() == null || actor.usuarioId() <= 0
+                || actor.sesionId() == null || actor.sesionId().isBlank() || actor.sesionId().length() > 36
+                || actor.jwtExpiraEn() == null) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Sesion invalida");
         }
     }
+
+    private String validarSesionId(String sesionId) {
+        if (sesionId == null || sesionId.isBlank() || sesionId.length() > 36) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Identificador de sesion invalido");
+        }
+        return sesionId.trim();
+    }
+
+    public record ResumenSesion(String sesionId, LocalDateTime fechaInicio,
+                                OffsetDateTime fechaExpiracion, boolean actual) {}
 
 }

@@ -1,5 +1,7 @@
 package com.belmonte.usuarios_service.service;
 
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.mail.SimpleMailMessage;
 import org.springframework.mail.javamail.JavaMailSender;
@@ -28,6 +30,16 @@ public class CorreoIdentidadService {
 
     public void recuperacion(String email, String token) {
         enviar(email, "Recuperacion de contrasena Belmonte", recuperacionUrl, token, "1 hora");
+    }
+
+    public void prueba(String email, OffsetDateTime fecha) {
+        SimpleMailMessage mensaje = new SimpleMailMessage();
+        mensaje.setFrom(remitente);
+        mensaje.setTo(email);
+        mensaje.setSubject("Correo de prueba Belmonte");
+        mensaje.setText("Este es un correo de prueba de configuracion SMTP de Belmonte.\nFecha UTC: "
+                + fecha.withOffsetSameInstant(ZoneOffset.UTC));
+        mail.send(mensaje);
     }
 
     private void enviar(String email, String asunto, String baseUrl, String token, String vigencia) {

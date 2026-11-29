@@ -41,7 +41,10 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.POST, "/api/auth/login").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/auth/activar",
                                 "/api/auth/recuperacion", "/api/auth/recuperacion/cambiar").permitAll()
-                        .requestMatchers(HttpMethod.POST, "/api/auth/logout").authenticated()
+                        .requestMatchers(HttpMethod.POST, "/api/auth/logout", "/api/auth/renovar").authenticated()
+                        .requestMatchers(HttpMethod.GET, "/api/auth/sesiones").authenticated()
+                        .requestMatchers(HttpMethod.POST, "/api/auth/sesiones/revocar-otras").authenticated()
+                        .requestMatchers(HttpMethod.DELETE, "/api/auth/sesiones/**").authenticated()
                         .requestMatchers(HttpMethod.GET, "/api/auth/sessions/**").permitAll()
                         .requestMatchers(HttpMethod.GET, "/internal/conductores/**").permitAll()
                         .requestMatchers(HttpMethod.GET, "/internal/comunas/*").permitAll()
@@ -63,6 +66,8 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/api/usuarios/**")
                             .hasRole("ADMINISTRADOR")
                         .requestMatchers(HttpMethod.PATCH, "/api/usuarios/**")
+                            .hasRole("ADMINISTRADOR")
+                        .requestMatchers(HttpMethod.DELETE, "/api/usuarios/**")
                             .hasRole("ADMINISTRADOR")
                         .anyRequest().authenticated())
                 .addFilterBefore(jwtAuthenticationFilter,

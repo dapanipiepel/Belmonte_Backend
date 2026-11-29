@@ -4,12 +4,17 @@ import com.belmonte.usuarios_service.repository.SesionUsuarioRepository;
 import com.belmonte.usuarios_service.service.JwtService;
 import com.belmonte.usuarios_service.service.UsuarioService;
 import com.belmonte.usuarios_service.service.RelojBaseDatos;
+import com.belmonte.usuarios_service.security.IdentidadSesion;
 import com.belmonte.usuarios_service.security.InternalApiAuthentication;
 import io.jsonwebtoken.JwtException;
 import org.springframework.dao.DataAccessException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.Authentication;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
@@ -47,7 +52,7 @@ public class AuthController {
     }
 
     @PostMapping("/login")
-    public Map<String, Object> login(@RequestBody Map<String, String> credentials) {
+    public ResponseEntity<Map<String, Object>> login(@RequestBody Map<String, String> credentials) {
         String email = credentials.get("email");
         String password = credentials.get("password");
 
@@ -57,7 +62,57 @@ public class AuthController {
                     "Debe ingresar correo y contrasena");
         }
 
-        return usuarioService.iniciarSesion(email, password);
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(usuarioService.iniciarSesion(email, password));
+    }
+
+    @PostMapping("/renovar")
+    public ResponseEntity<Map<String, Object>> renovar(Authentication authentication) {
+        IdentidadSesion actor = extraerIdentidad(authentication);
+        try {
+            return ResponseEntity.ok()
+                    .cacheControl(CacheControl.noStore())
+                    .body(usuarioService.renovarSesion(actor));
+        } catch (DataAccessException exception) {
+            log.warn("No se pudo renovar la sesion", exception);
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Validacion de sesion no disponible", exception);
+        }
+    }
+
+    @GetMapping("/sesiones")
+    public ResponseEntity<Map<String, Object>> listarSesiones(Authentication authentication) {
+        IdentidadSesion actor = extraerIdentidad(authentication);
+        var sesiones = usuarioService.listarSesionesPropias(actor);
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(Map.of(
+                        "sesionActualId", actor.sesionId(),
+                        "sesiones", sesiones));
+    }
+
+    @PostMapping("/sesiones/revocar-otras")
+    public ResponseEntity<Map<String, Object>> revocarOtrasSesiones(Authentication authentication) {
+        IdentidadSesion actor = extraerIdentidad(authentication);
+        int revocadas = usuarioService.revocarOtrasSesiones(actor);
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(Map.of(
+                        "sesionActualId", actor.sesionId(),
+                        "sesionesRevocadas", revocadas));
+    }
+
+    @DeleteMapping("/sesiones/{sesionId}")
+    public ResponseEntity<Map<String, Object>> revocarSesionPropia(
+            @PathVariable String sesionId,
+            Authentication authentication) {
+        IdentidadSesion actor = extraerIdentidad(authentication);
+        boolean revocada = usuarioService.revocarSesionPropia(actor, sesionId);
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(Map.of(
+                        "sesionId", sesionId.trim(),
+                        "revocada", revocada));
     }
 
     @GetMapping("/sessions/{sessionId}/validate")
@@ -90,7 +145,7 @@ public class AuthController {
     }
 
     @PostMapping("/logout")
-    public Map<String, Object> logout(
+    public ResponseEntity<Map<String, Object>> logout(
             @RequestHeader(value = "Authorization", required = false) String authorization) {
         if (authorization == null || !authorization.startsWith("Bearer ")) {
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Token requerido");
@@ -110,6 +165,17 @@ public class AuthController {
         }
         usuarioService.cerrarSesion(sessionId);
 
-        return Map.of("mensaje", "Sesion cerrada");
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(Map.of("mensaje", "Sesion cerrada"));
+    }
+
+    private IdentidadSesion extraerIdentidad(Authentication authentication) {
+        if (authentication == null || !(authentication.getDetails() instanceof IdentidadSesion identidad)
+                || identidad.usuarioId() == null || identidad.usuarioId() <= 0
+                || identidad.sesionId() == null || identidad.sesionId().isBlank()) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Sesion invalida");
+        }
+        return identidad;
     }
 }

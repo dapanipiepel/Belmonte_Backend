@@ -19,9 +19,11 @@ import java.util.Map;
 import com.belmonte.usuarios_service.dto.UsuarioEstadoRequest;
 import com.belmonte.usuarios_service.dto.UsuarioRolRequest;
 import jakarta.validation.Valid;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -42,20 +44,22 @@ public class UsuarioController {
     }
 
     @PostMapping
-    public Map<String, Object> registrarUsuario(
+    public ResponseEntity<Map<String, Object>> registrarUsuario(
             @RequestBody Usuario usuario) {
 
         Usuario usuarioGuardado =
                 usuarioService.registrarUsuario(usuario);
 
-        return Map.of(
-                "mensaje", "Usuario registrado correctamente",
-                "idUsuario", usuarioGuardado.getIdUsuario(),
-                "idPersona",
-                usuarioGuardado.getPersona().getIdPersona(),
-                "rol", usuarioGuardado.getRol().getNombreRol(),
-                "activo", usuarioGuardado.getActivo()
-        );
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(Map.of(
+                        "mensaje", "Usuario registrado correctamente",
+                        "idUsuario", usuarioGuardado.getIdUsuario(),
+                        "idPersona",
+                        usuarioGuardado.getPersona().getIdPersona(),
+                        "rol", usuarioGuardado.getRol().getNombreRol(),
+                        "activo", usuarioGuardado.getActivo()
+                ));
     }
 
     
@@ -76,12 +80,40 @@ public List<Map<String, Object>> listarUsuarios() {
 }
     
     @PostMapping("/{id}/revocar-sesiones")
-    public Map<String, Object> revocarSesiones(@PathVariable("id") Long usuarioId) {
+    public ResponseEntity<Map<String, Object>> revocarSesiones(@PathVariable("id") Long usuarioId) {
         int sesionesRevocadas = usuarioService.revocarSesiones(usuarioId);
-        return Map.of(
-                "usuarioId", usuarioId,
-                "sesionesRevocadas", sesionesRevocadas
-        );
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(Map.of(
+                        "usuarioId", usuarioId,
+                        "sesionesRevocadas", sesionesRevocadas
+                ));
+    }
+
+    @GetMapping("/{id}/sesiones")
+    public ResponseEntity<Map<String, Object>> listarSesionesUsuario(@PathVariable("id") Long usuarioId) {
+        var actor = identidad();
+        var sesiones = usuarioService.listarSesionesUsuario(usuarioId, actor.sesionId());
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(Map.of(
+                        "usuarioId", usuarioId,
+                        "sesiones", sesiones
+                ));
+    }
+
+    @DeleteMapping("/{id}/sesiones/{sesionId}")
+    public ResponseEntity<Map<String, Object>> revocarSesionUsuario(
+            @PathVariable("id") Long usuarioId,
+            @PathVariable("sesionId") String sesionId) {
+        boolean revocada = usuarioService.revocarSesionUsuario(usuarioId, sesionId);
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(Map.of(
+                        "usuarioId", usuarioId,
+                        "sesionId", sesionId.trim(),
+                        "revocada", revocada
+                ));
     }
 
     @PatchMapping("/{id}/estado")

@@ -5,9 +5,11 @@ import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import com.belmonte.usuarios_service.repository.UsuarioRepository;
+import com.belmonte.usuarios_service.security.IdentidadSesion;
 import com.belmonte.usuarios_service.service.JwtService;
 import com.belmonte.usuarios_service.service.CambioUsuarioTransacciones;
 import com.belmonte.usuarios_service.service.UsuarioService;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -148,6 +150,39 @@ class SesionConcurrenciaTest {
             assertEquals(1, sesionesActivas(fixture.usuarioId()));
             assertEquals(0, jdbc.queryForObject("SELECT activa FROM sesiones_usuario WHERE sesion_id = ?",
                     Integer.class, sesion));
+        } finally {
+            executor.shutdownNow();
+        }
+    }
+
+    @Test
+    void renovacionEsperaDesactivacionYNoEmiteNuevaSesion() throws Exception {
+        Fixture fixture = crearUsuario();
+        Map<String, Object> inicial = usuarios.iniciarSesion(fixture.email(), "password");
+        var claims = jwtService.parseToken((String) inicial.get("accessToken"));
+        var actor = new IdentidadSesion(
+                fixture.usuarioId(),
+                claims.get("sessionId", String.class),
+                claims.getExpiration().toInstant().atOffset(ZoneOffset.UTC));
+        ExecutorService executor = Executors.newSingleThreadExecutor();
+        AtomicReference<Future<?>> renovacion = new AtomicReference<>();
+        CountDownLatch started = new CountDownLatch(1);
+        try {
+            new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+                usuarioRepository.findForUpdate(fixture.usuarioId()).orElseThrow();
+                renovacion.set(executor.submit(() -> {
+                    started.countDown();
+                    return usuarios.renovarSesion(actor);
+                }));
+                esperarInicio(started);
+                assertThrows(TimeoutException.class, () -> renovacion.get().get(500, TimeUnit.MILLISECONDS));
+                aplicarCambio(fixture.usuarioId(), false, null);
+            });
+            ExecutionException failure = assertThrows(ExecutionException.class,
+                    () -> renovacion.get().get(5, TimeUnit.SECONDS));
+            assertEquals(401, assertInstanceOf(ResponseStatusException.class, failure.getCause())
+                    .getStatusCode().value());
+            assertEquals(0, sesionesActivas(fixture.usuarioId()));
         } finally {
             executor.shutdownNow();
         }

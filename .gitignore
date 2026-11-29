@@ -5,4 +5,5 @@
 docs_locales/
 .docx
 .sql
-
+target/
+target/
