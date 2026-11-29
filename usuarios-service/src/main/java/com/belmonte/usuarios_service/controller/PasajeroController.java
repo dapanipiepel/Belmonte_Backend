@@ -6,7 +6,12 @@ import com.belmonte.usuarios_service.security.IdentidadSesion;
 import com.belmonte.usuarios_service.service.PasajeroIdempotenteService;
 import com.belmonte.usuarios_service.service.PasajeroOperacionTransacciones;
 import com.belmonte.usuarios_service.service.PasajeroService;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import jakarta.validation.Valid;
+import java.util.List;
 import java.util.Map;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -58,6 +63,10 @@ public class PasajeroController {
                 .body(operaciones.consultar(clave, IdentidadSesion.actual()));
     }
 
+    @Operation(summary = "Buscar pasajeros por criterio")
+    @ApiResponse(responseCode = "200", description = "Resultados paginados de búsqueda de pasajeros",
+            content = @Content(mediaType = "application/json",
+                    schema = @Schema(implementation = BusquedaPasajeroResponse.class)))
     @PostMapping("/busquedas")
     public ResponseEntity<?> buscar(@Valid @RequestBody BusquedaPasajeroRequest request) {
         var resultado = pasajeros.buscar(IdentidadSesion.actual(), request);
@@ -65,8 +74,18 @@ public class PasajeroController {
             return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS).cacheControl(CacheControl.noStore())
                     .body(Map.of("error", "Limite de busquedas alcanzado"));
         }
-        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(Map.of(
-                "pasajeros", resultado.pasajeros(), "pagina", resultado.pagina(), "hayMas", resultado.hayMas()));
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                .body(new BusquedaPasajeroResponse(resultado.pasajeros(), resultado.pagina(), resultado.hayMas()));
+    }
+
+    @Schema(description = "Resultado paginado de búsqueda de pasajeros")
+    public record BusquedaPasajeroResponse(
+            @Schema(description = "Pasajeros encontrados en la página")
+            List<PasajeroService.Pasajero> pasajeros,
+            @Schema(description = "Número de página actual (base 0)", example = "0")
+            int pagina,
+            @Schema(description = "Indica si existen más páginas disponibles", example = "false")
+            boolean hayMas) {
     }
 
     @ExceptionHandler({MethodArgumentNotValidException.class, HttpMessageNotReadableException.class})

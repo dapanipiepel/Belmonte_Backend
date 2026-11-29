@@ -15,9 +15,10 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import java.util.List;
 
-import java.util.Map;
 import com.belmonte.usuarios_service.dto.UsuarioEstadoRequest;
+import com.belmonte.usuarios_service.dto.UsuarioResumenResponse;
 import com.belmonte.usuarios_service.dto.UsuarioRolRequest;
+import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.Valid;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
@@ -40,7 +41,7 @@ public class UsuarioController {
     }
 
     @PostMapping
-    public ResponseEntity<Map<String, Object>> registrarUsuario(
+    public ResponseEntity<UsuarioRegistradoResponse> registrarUsuario(
             @RequestBody Usuario usuario) {
 
         Usuario usuarioGuardado =
@@ -48,70 +49,58 @@ public class UsuarioController {
 
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.noStore())
-                .body(Map.of(
-                        "mensaje", "Usuario registrado correctamente",
-                        "idUsuario", usuarioGuardado.getIdUsuario(),
-                        "idPersona",
+                .body(new UsuarioRegistradoResponse(
+                        "Usuario registrado correctamente",
+                        usuarioGuardado.getIdUsuario(),
                         usuarioGuardado.getPersona().getIdPersona(),
-                        "rol", usuarioGuardado.getRol().getNombreRol(),
-                        "activo", usuarioGuardado.getActivo()
+                        usuarioGuardado.getRol().getNombreRol(),
+                        usuarioGuardado.getActivo()
                 ));
     }
 
-    
     @GetMapping
-    public ResponseEntity<List<Map<String, Object>>> listarUsuarios() {
-        List<Map<String, Object>> usuarios = usuarioService.listarUsuarios()
+    public ResponseEntity<List<UsuarioResumenResponse>> listarUsuarios() {
+        List<UsuarioResumenResponse> usuarios = usuarioService.listarUsuarios()
                 .stream()
-                .map(usuario -> Map.<String, Object>of(
-                        "idUsuario", usuario.getIdUsuario(),
-                        "idPersona", usuario.getPersona().getIdPersona(),
-                        "nombreCompleto", usuario.getPersona().getNombreCompleto(),
-                        "email", usuario.getPersona().getEmail(),
-                        "rol", usuario.getRol().getNombreRol(),
-                        "activo", usuario.getActivo()
+                .map(usuario -> new UsuarioResumenResponse(
+                        usuario.getIdUsuario(),
+                        usuario.getPersona().getIdPersona(),
+                        usuario.getPersona().getNombreCompleto(),
+                        usuario.getPersona().getEmail(),
+                        usuario.getRol().getNombreRol(),
+                        usuario.getActivo()
                 ))
                 .toList();
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.noStore())
                 .body(usuarios);
     }
-    
+
     @PostMapping("/{id}/revocar-sesiones")
-    public ResponseEntity<Map<String, Object>> revocarSesiones(@PathVariable("id") Long usuarioId) {
+    public ResponseEntity<RevocarSesionesUsuarioResponse> revocarSesiones(@PathVariable("id") Long usuarioId) {
         int sesionesRevocadas = usuarioService.revocarSesiones(usuarioId);
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.noStore())
-                .body(Map.of(
-                        "usuarioId", usuarioId,
-                        "sesionesRevocadas", sesionesRevocadas
-                ));
+                .body(new RevocarSesionesUsuarioResponse(usuarioId, sesionesRevocadas));
     }
 
     @GetMapping("/{id}/sesiones")
-    public ResponseEntity<Map<String, Object>> listarSesionesUsuario(@PathVariable("id") Long usuarioId) {
+    public ResponseEntity<SesionesUsuarioResponse> listarSesionesUsuario(@PathVariable("id") Long usuarioId) {
         var actor = IdentidadSesion.actual();
         var sesiones = usuarioService.listarSesionesUsuario(usuarioId, actor.sesionId());
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.noStore())
-                .body(Map.of(
-                        "usuarioId", usuarioId,
-                        "sesiones", sesiones
-                ));
+                .body(new SesionesUsuarioResponse(usuarioId, sesiones));
     }
 
     @DeleteMapping("/{id}/sesiones/{sesionId}")
-    public ResponseEntity<Map<String, Object>> revocarSesionUsuario(
+    public ResponseEntity<RevocarSesionUsuarioResponse> revocarSesionUsuario(
             @PathVariable("id") Long usuarioId,
             @PathVariable("sesionId") String sesionId) {
         boolean revocada = usuarioService.revocarSesionUsuario(usuarioId, sesionId);
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.noStore())
-                .body(Map.of(
-                        "usuarioId", usuarioId,
-                        "sesionId", sesionId.trim(),
-                        "revocada", revocada
-                ));
+                .body(new RevocarSesionUsuarioResponse(usuarioId, sesionId.trim(), revocada));
     }
 
     @PatchMapping("/{id}/estado")
@@ -147,5 +136,45 @@ public class UsuarioController {
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.noStore())
                 .body(cambios.consultar(clave, IdentidadSesion.actual().usuarioId()));
+    }
+
+    @Schema(description = "Respuesta al registrar un nuevo usuario")
+    public record UsuarioRegistradoResponse(
+            @Schema(description = "Mensaje de confirmación", example = "Usuario registrado correctamente")
+            String mensaje,
+            @Schema(description = "Identificador del usuario creado", example = "2")
+            Long idUsuario,
+            @Schema(description = "Identificador de la persona asociada", example = "5")
+            Long idPersona,
+            @Schema(description = "Nombre del rol asignado", example = "SOLICITANTE")
+            String rol,
+            @Schema(description = "Estado inicial del usuario (1 = activo, 0 = inactivo)", example = "1")
+            Integer activo) {
+    }
+
+    @Schema(description = "Resultado de revocar todas las sesiones de un usuario")
+    public record RevocarSesionesUsuarioResponse(
+            @Schema(description = "Identificador del usuario", example = "2")
+            Long usuarioId,
+            @Schema(description = "Cantidad de sesiones revocadas", example = "3")
+            int sesionesRevocadas) {
+    }
+
+    @Schema(description = "Listado de sesiones activas de un usuario específico")
+    public record SesionesUsuarioResponse(
+            @Schema(description = "Identificador del usuario", example = "2")
+            Long usuarioId,
+            @Schema(description = "Sesiones vigentes del usuario")
+            List<UsuarioService.ResumenSesion> sesiones) {
+    }
+
+    @Schema(description = "Resultado de revocar una sesión específica de un usuario")
+    public record RevocarSesionUsuarioResponse(
+            @Schema(description = "Identificador del usuario", example = "2")
+            Long usuarioId,
+            @Schema(description = "Identificador de la sesión revocada", example = "550e8400-e29b-41d4-a716-446655440000")
+            String sesionId,
+            @Schema(description = "Indica si la sesión estaba activa y fue revocada", example = "true")
+            boolean revocada) {
     }
 }

@@ -1,5 +1,6 @@
 package com.belmonte.usuarios_service.controller;
 
+import com.belmonte.usuarios_service.dto.MensajeResponse;
 import com.belmonte.usuarios_service.repository.UsuarioRepository;
 import com.belmonte.usuarios_service.security.IdentidadSesion;
 import com.belmonte.usuarios_service.security.LimiteIdentidad;
@@ -7,6 +8,7 @@ import com.belmonte.usuarios_service.service.CorreoIdentidadService;
 import com.belmonte.usuarios_service.service.InvitacionService;
 import com.belmonte.usuarios_service.service.NormalizadorPasajero;
 import com.belmonte.usuarios_service.service.RecuperacionPasswordService;
+import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Email;
@@ -16,7 +18,6 @@ import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.Size;
 import java.time.OffsetDateTime;
 import java.util.List;
-import java.util.Map;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.CacheControl;
@@ -51,7 +52,7 @@ public class IdentidadController {
     }
 
     @PostMapping("/api/invitaciones")
-    public ResponseEntity<Map<String, Object>> invitar(@Valid @RequestBody InvitacionRequest request,
+    public ResponseEntity<InvitacionEmitidaResponse> invitar(@Valid @RequestBody InvitacionRequest request,
             Authentication authentication) {
         IdentidadSesion actor = IdentidadSesion.desde(authentication);
         var enlace = invitaciones.emitir(actor, request.personaId(), request.rolId());
@@ -62,9 +63,7 @@ public class IdentidadController {
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "No se pudo enviar la invitacion");
         }
         return ResponseEntity.status(HttpStatus.CREATED).cacheControl(CacheControl.noStore())
-                .body(Map.of(
-                        "idInvitacion", enlace.idInvitacion(),
-                        "fechaExpiracion", enlace.fechaExpiracion()));
+                .body(new InvitacionEmitidaResponse(enlace.idInvitacion(), enlace.fechaExpiracion()));
     }
 
     @GetMapping("/api/invitaciones")
@@ -88,20 +87,18 @@ public class IdentidadController {
     }
 
     @PostMapping("/api/invitaciones/personas/{personaId}/revocar")
-    public ResponseEntity<Map<String, Object>> revocarInvitacionesPersona(
+    public ResponseEntity<RevocarInvitacionesPersonaResponse> revocarInvitacionesPersona(
             @PathVariable Long personaId,
             Authentication authentication) {
         IdentidadSesion actor = IdentidadSesion.desde(authentication);
         int revocadas = invitaciones.revocarPorPersona(actor, personaId);
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.noStore())
-                .body(Map.of(
-                        "personaId", personaId,
-                        "invitacionesRevocadas", revocadas));
+                .body(new RevocarInvitacionesPersonaResponse(personaId, revocadas));
     }
 
     @PostMapping("/api/usuarios/correo-prueba")
-    public ResponseEntity<Map<String, Object>> enviarCorreoPrueba(
+    public ResponseEntity<CorreoPruebaResponse> enviarCorreoPrueba(
             @Valid @RequestBody CorreoPruebaRequest request,
             Authentication authentication) {
         IdentidadSesion actor = IdentidadSesion.desde(authentication);
@@ -120,13 +117,11 @@ public class IdentidadController {
         }
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.noStore())
-                .body(Map.of(
-                        "mensaje", "Correo de prueba enviado",
-                        "destinatario", emailNormalizado));
+                .body(new CorreoPruebaResponse("Correo de prueba enviado", emailNormalizado));
     }
 
     @PostMapping("/api/auth/activar")
-    public ResponseEntity<Map<String, String>> activar(@Valid @RequestBody TokenRequest request,
+    public ResponseEntity<MensajeResponse> activar(@Valid @RequestBody TokenRequest request,
             HttpServletRequest servletRequest) {
         limite.comprobar(servletRequest.getRemoteAddr());
         invitaciones.activar(request.token(), request.password());
@@ -134,7 +129,7 @@ public class IdentidadController {
     }
 
     @PostMapping("/api/auth/recuperacion")
-    public ResponseEntity<Map<String, String>> solicitar(@Valid @RequestBody CorreoRequest request,
+    public ResponseEntity<MensajeResponse> solicitar(@Valid @RequestBody CorreoRequest request,
             HttpServletRequest servletRequest) {
         limite.comprobar(servletRequest.getRemoteAddr());
         usuarios.findIdByEmail(request.email().trim()).ifPresent(id -> {
@@ -151,24 +146,64 @@ public class IdentidadController {
     }
 
     @PostMapping("/api/auth/recuperacion/cambiar")
-    public ResponseEntity<Map<String, String>> cambiar(@Valid @RequestBody TokenRequest request,
+    public ResponseEntity<MensajeResponse> cambiar(@Valid @RequestBody TokenRequest request,
             HttpServletRequest servletRequest) {
         limite.comprobar(servletRequest.getRemoteAddr());
         recuperaciones.cambiarPassword(request.token(), request.password());
         return respuesta(HttpStatus.OK, "Contrasena actualizada");
     }
 
-    private ResponseEntity<Map<String, String>> respuesta(HttpStatus status, String mensaje) {
-        return ResponseEntity.status(status).cacheControl(CacheControl.noStore()).body(Map.of("mensaje", mensaje));
+    private ResponseEntity<MensajeResponse> respuesta(HttpStatus status, String mensaje) {
+        return ResponseEntity.status(status).cacheControl(CacheControl.noStore()).body(new MensajeResponse(mensaje));
     }
 
-    public record InvitacionRequest(@NotNull @Positive Long personaId, @NotNull @Positive Long rolId) {}
-    public record CorreoRequest(@NotBlank @Email @Size(max = 120) String email) {}
-    public record CorreoPruebaRequest(@NotBlank @Size(max = 160) String email) {}
-    public record TokenRequest(@NotBlank @Size(max = 128) String token, @NotBlank @Size(max = 72) String password) {
+    @Schema(description = "Datos para emitir una invitación de activación de cuenta")
+    public record InvitacionRequest(
+            @Schema(description = "ID de la persona a invitar", example = "5")
+            @NotNull @Positive Long personaId,
+            @Schema(description = "ID del rol a asignar", example = "2")
+            @NotNull @Positive Long rolId) {}
+
+    @Schema(description = "Correo electrónico para solicitar recuperación de contraseña")
+    public record CorreoRequest(
+            @Schema(description = "Correo electrónico del usuario", example = "usuario@belmonte.cl")
+            @NotBlank @Email @Size(max = 120) String email) {}
+
+    @Schema(description = "Destinatario para envío de correo de prueba SMTP")
+    public record CorreoPruebaRequest(
+            @Schema(description = "Correo electrónico de destino", example = "admin@belmonte.cl")
+            @NotBlank @Size(max = 160) String email) {}
+
+    @Schema(description = "Token de activación o recuperación junto con la nueva contraseña")
+    public record TokenRequest(
+            @Schema(description = "Token recibido por correo", example = "9f86d081884c7d659a2feaa0c55ad015")
+            @NotBlank @Size(max = 128) String token,
+            @Schema(description = "Nueva contraseña", example = "NuevaClave123!")
+            @NotBlank @Size(max = 72) String password) {
         @Override
         public String toString() {
             return "TokenRequest[***]";
         }
     }
+
+    @Schema(description = "Confirmación de invitación emitida")
+    public record InvitacionEmitidaResponse(
+            @Schema(description = "ID de la invitación generada", example = "10")
+            Long idInvitacion,
+            @Schema(description = "Fecha y hora de expiración de la invitación", example = "2026-11-30T23:59:59Z")
+            OffsetDateTime fechaExpiracion) {}
+
+    @Schema(description = "Resultado de revocar invitaciones pendientes de una persona")
+    public record RevocarInvitacionesPersonaResponse(
+            @Schema(description = "ID de la persona", example = "5")
+            Long personaId,
+            @Schema(description = "Cantidad de invitaciones revocadas", example = "1")
+            int invitacionesRevocadas) {}
+
+    @Schema(description = "Confirmación de envío de correo de prueba")
+    public record CorreoPruebaResponse(
+            @Schema(description = "Mensaje de confirmación", example = "Correo de prueba enviado")
+            String mensaje,
+            @Schema(description = "Correo destinatario normalizado", example = "admin@belmonte.cl")
+            String destinatario) {}
 }

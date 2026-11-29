@@ -1,5 +1,8 @@
 package com.belmonte.usuarios_service.controller;
 
+import com.belmonte.usuarios_service.dto.AuthSesionResponse;
+import com.belmonte.usuarios_service.dto.LoginRequest;
+import com.belmonte.usuarios_service.dto.MensajeResponse;
 import com.belmonte.usuarios_service.repository.SesionUsuarioRepository;
 import com.belmonte.usuarios_service.service.JwtService;
 import com.belmonte.usuarios_service.service.UsuarioService;
@@ -7,6 +10,8 @@ import com.belmonte.usuarios_service.service.RelojBaseDatos;
 import com.belmonte.usuarios_service.security.IdentidadSesion;
 import com.belmonte.usuarios_service.security.InternalApiAuthentication;
 import io.jsonwebtoken.JwtException;
+import io.swagger.v3.oas.annotations.media.Schema;
+import java.util.List;
 import org.springframework.dao.DataAccessException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -52,9 +57,9 @@ public class AuthController {
     }
 
     @PostMapping("/login")
-    public ResponseEntity<Map<String, Object>> login(@RequestBody Map<String, String> credentials) {
-        String email = credentials.get("email");
-        String password = credentials.get("password");
+    public ResponseEntity<AuthSesionResponse> login(@RequestBody LoginRequest credentials) {
+        String email = credentials != null ? credentials.email() : null;
+        String password = credentials != null ? credentials.password() : null;
 
         if (email == null || email.isBlank() || password == null || password.isBlank()) {
             throw new ResponseStatusException(
@@ -64,16 +69,16 @@ public class AuthController {
 
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.noStore())
-                .body(usuarioService.iniciarSesion(email, password));
+                .body(AuthSesionResponse.from(usuarioService.iniciarSesion(email, password)));
     }
 
     @PostMapping("/renovar")
-    public ResponseEntity<Map<String, Object>> renovar(Authentication authentication) {
+    public ResponseEntity<AuthSesionResponse> renovar(Authentication authentication) {
         IdentidadSesion actor = IdentidadSesion.desde(authentication);
         try {
             return ResponseEntity.ok()
                     .cacheControl(CacheControl.noStore())
-                    .body(usuarioService.renovarSesion(actor));
+                    .body(AuthSesionResponse.from(usuarioService.renovarSesion(actor)));
         } catch (DataAccessException exception) {
             log.warn("No se pudo renovar la sesion: {}", exception.getClass().getSimpleName());
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Validacion de sesion no disponible");
@@ -81,38 +86,32 @@ public class AuthController {
     }
 
     @GetMapping("/sesiones")
-    public ResponseEntity<Map<String, Object>> listarSesiones(Authentication authentication) {
+    public ResponseEntity<SesionesPropiasResponse> listarSesiones(Authentication authentication) {
         IdentidadSesion actor = IdentidadSesion.desde(authentication);
         var sesiones = usuarioService.listarSesionesPropias(actor);
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.noStore())
-                .body(Map.of(
-                        "sesionActualId", actor.sesionId(),
-                        "sesiones", sesiones));
+                .body(new SesionesPropiasResponse(actor.sesionId(), sesiones));
     }
 
     @PostMapping("/sesiones/revocar-otras")
-    public ResponseEntity<Map<String, Object>> revocarOtrasSesiones(Authentication authentication) {
+    public ResponseEntity<RevocarOtrasSesionesResponse> revocarOtrasSesiones(Authentication authentication) {
         IdentidadSesion actor = IdentidadSesion.desde(authentication);
         int revocadas = usuarioService.revocarOtrasSesiones(actor);
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.noStore())
-                .body(Map.of(
-                        "sesionActualId", actor.sesionId(),
-                        "sesionesRevocadas", revocadas));
+                .body(new RevocarOtrasSesionesResponse(actor.sesionId(), revocadas));
     }
 
     @DeleteMapping("/sesiones/{sesionId}")
-    public ResponseEntity<Map<String, Object>> revocarSesionPropia(
+    public ResponseEntity<RevocarSesionPropiaResponse> revocarSesionPropia(
             @PathVariable String sesionId,
             Authentication authentication) {
         IdentidadSesion actor = IdentidadSesion.desde(authentication);
         boolean revocada = usuarioService.revocarSesionPropia(actor, sesionId);
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.noStore())
-                .body(Map.of(
-                        "sesionId", sesionId.trim(),
-                        "revocada", revocada));
+                .body(new RevocarSesionPropiaResponse(sesionId.trim(), revocada));
     }
 
     @GetMapping("/sessions/{sessionId}/validate")
@@ -146,7 +145,7 @@ public class AuthController {
     }
 
     @PostMapping("/logout")
-    public ResponseEntity<Map<String, Object>> logout(
+    public ResponseEntity<MensajeResponse> logout(
             @RequestHeader(value = "Authorization", required = false) String authorization) {
         if (authorization == null || !authorization.startsWith("Bearer ")) {
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Token requerido");
@@ -168,6 +167,30 @@ public class AuthController {
 
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.noStore())
-                .body(Map.of("mensaje", "Sesion cerrada"));
+                .body(new MensajeResponse("Sesion cerrada"));
+    }
+
+    @Schema(description = "Listado de sesiones activas del usuario autenticado")
+    public record SesionesPropiasResponse(
+            @Schema(description = "Identificador de la sesión actual", example = "550e8400-e29b-41d4-a716-446655440000")
+            String sesionActualId,
+            @Schema(description = "Sesiones vigentes del usuario")
+            List<UsuarioService.ResumenSesion> sesiones) {
+    }
+
+    @Schema(description = "Resultado de revocar otras sesiones del usuario autenticado")
+    public record RevocarOtrasSesionesResponse(
+            @Schema(description = "Identificador de la sesión actual que permanece activa", example = "550e8400-e29b-41d4-a716-446655440000")
+            String sesionActualId,
+            @Schema(description = "Cantidad de sesiones revocadas", example = "2")
+            int sesionesRevocadas) {
+    }
+
+    @Schema(description = "Resultado de revocar una sesión propia específica")
+    public record RevocarSesionPropiaResponse(
+            @Schema(description = "Identificador de la sesión revocada", example = "550e8400-e29b-41d4-a716-446655440000")
+            String sesionId,
+            @Schema(description = "Indica si la sesión estaba activa y fue revocada", example = "true")
+            boolean revocada) {
     }
 }

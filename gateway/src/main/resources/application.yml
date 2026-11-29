@@ -27,3 +27,16 @@ spring:
               uri: ${VIAJES_SERVICE_URI}
               predicates:
                 - Path=/api/traslados/**
+
+springdoc:
+  api-docs:
+    enabled: ${SWAGGER_ENABLED:false}
+  swagger-ui:
+    enabled: ${SWAGGER_ENABLED:false}
+    urls:
+      - name: Usuarios
+        url: /v3/api-docs/usuarios
+      - name: Vehículos
+        url: /v3/api-docs/vehiculos
+      - name: Viajes
+        url: /v3/api-docs/viajes

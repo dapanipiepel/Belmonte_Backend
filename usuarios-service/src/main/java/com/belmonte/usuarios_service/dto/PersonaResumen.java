@@ -1,18 +1,20 @@
 package com.belmonte.usuarios_service.dto;
 
 import com.belmonte.usuarios_service.model.Persona;
+import io.swagger.v3.oas.annotations.media.Schema;
 import java.time.LocalDateTime;
 
+@Schema(description = "Resumen de una persona con documento enmascarado")
 public record PersonaResumen(
-        Long idPersona,
-        String nombreCompleto,
-        String email,
-        Long paisDocumentoId,
-        String paisDocumento,
-        Long tipoDocumentoId,
-        String tipoDocumento,
-        String documentoEnmascarado,
-        LocalDateTime fechaCreacion) {
+        @Schema(description = "ID de la persona", example = "10") Long idPersona,
+        @Schema(description = "Nombre completo", example = "María Pérez González") String nombreCompleto,
+        @Schema(description = "Correo electrónico", example = "maria.perez@belmonte.cl") String email,
+        @Schema(description = "ID del país emisor", example = "1") Long paisDocumentoId,
+        @Schema(description = "Nombre del país emisor", example = "Chile") String paisDocumento,
+        @Schema(description = "ID del tipo de documento", example = "1") Long tipoDocumentoId,
+        @Schema(description = "Código del tipo de documento", example = "RUT") String tipoDocumento,
+        @Schema(description = "Documento enmascarado", example = "********78-5") String documentoEnmascarado,
+        @Schema(description = "Fecha de creación", example = "2026-11-29T19:30:00") LocalDateTime fechaCreacion) {
 
     public static PersonaResumen from(Persona persona) {
         return new PersonaResumen(

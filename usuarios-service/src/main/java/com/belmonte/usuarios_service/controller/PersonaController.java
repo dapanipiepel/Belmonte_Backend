@@ -6,6 +6,10 @@ import com.belmonte.usuarios_service.dto.PersonaDetalle;
 import com.belmonte.usuarios_service.dto.PersonaResumen;
 import com.belmonte.usuarios_service.model.Persona;
 import com.belmonte.usuarios_service.service.PersonaService;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import java.util.List;
 import org.springframework.data.domain.Page;
 import org.springframework.http.CacheControl;
@@ -28,6 +32,10 @@ public class PersonaController {
         this.personaService = personaService;
     }
 
+    @Operation(summary = "Listar personas (lista completa o paginada si se envían pagina/tamano)")
+    @ApiResponse(responseCode = "200", description = "Listado de personas",
+            content = @Content(mediaType = "application/json",
+                    schema = @Schema(implementation = PaginaPersonas.class)))
     @GetMapping
     public ResponseEntity<?> listarPersonas(
             @RequestParam(required = false) String q,

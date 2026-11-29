@@ -7,6 +7,10 @@ import com.belmonte.usuarios_service.security.IdentidadSesion;
 import com.belmonte.usuarios_service.service.EmpresaIdempotenteService;
 import com.belmonte.usuarios_service.service.EmpresaOperacionTransacciones;
 import com.belmonte.usuarios_service.service.EmpresaService;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import jakarta.validation.Valid;
 import java.util.List;
 import java.util.Map;
@@ -44,6 +48,10 @@ public class EmpresaController {
         this.operaciones = operaciones;
     }
 
+    @Operation(summary = "Listar empresas (lista completa o paginada si se envían pagina/tamano)")
+    @ApiResponse(responseCode = "200", description = "Listado de empresas",
+            content = @Content(mediaType = "application/json",
+                    schema = @Schema(implementation = PaginaEmpresas.class)))
     @GetMapping
     public ResponseEntity<?> listar(
             @RequestParam(required = false) String q,
