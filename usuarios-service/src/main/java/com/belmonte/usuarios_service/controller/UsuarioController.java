@@ -63,21 +63,23 @@ public class UsuarioController {
     }
 
     
-@GetMapping
-public List<Map<String, Object>> listarUsuarios() {
-
-    return usuarioService.listarUsuarios()
-            .stream()
-            .map(usuario -> Map.<String, Object>of(
-                    "idUsuario", usuario.getIdUsuario(),
-                    "idPersona", usuario.getPersona().getIdPersona(),
-                    "nombreCompleto", usuario.getPersona().getNombreCompleto(),
-                    "email", usuario.getPersona().getEmail(),
-                    "rol", usuario.getRol().getNombreRol(),
-                    "activo", usuario.getActivo()
-            ))
-            .toList();
-}
+    @GetMapping
+    public ResponseEntity<List<Map<String, Object>>> listarUsuarios() {
+        List<Map<String, Object>> usuarios = usuarioService.listarUsuarios()
+                .stream()
+                .map(usuario -> Map.<String, Object>of(
+                        "idUsuario", usuario.getIdUsuario(),
+                        "idPersona", usuario.getPersona().getIdPersona(),
+                        "nombreCompleto", usuario.getPersona().getNombreCompleto(),
+                        "email", usuario.getPersona().getEmail(),
+                        "rol", usuario.getRol().getNombreRol(),
+                        "activo", usuario.getActivo()
+                ))
+                .toList();
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(usuarios);
+    }
     
     @PostMapping("/{id}/revocar-sesiones")
     public ResponseEntity<Map<String, Object>> revocarSesiones(@PathVariable("id") Long usuarioId) {

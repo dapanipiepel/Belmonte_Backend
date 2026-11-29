@@ -117,8 +117,8 @@ public class AltaInicialAdminService {
         admin.setActivo(1);
         Usuario guardado = usuarios.save(admin);
 
-        log.info("Alta inicial controlada de administrador completada (usuarioId={}, email={})",
-                guardado.getIdUsuario(), persona.getEmail());
+        log.info("Alta inicial controlada de administrador completada (usuarioId={})",
+                guardado.getIdUsuario());
         return Resultado.CREADO;
     }
 
@@ -217,8 +217,7 @@ public class AltaInicialAdminService {
             String telefono) {
         @Override
         public String toString() {
-            return "Configuracion[email=" + email + ", nombre=" + nombre + ", pais=" + pais
-                    + ", tipoDocumento=" + tipoDocumento + "]";
+            return "Configuracion[pais=" + pais + ", tipoDocumento=" + tipoDocumento + "]";
         }
     }
 }

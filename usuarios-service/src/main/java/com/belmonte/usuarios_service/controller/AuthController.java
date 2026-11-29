@@ -75,8 +75,8 @@ public class AuthController {
                     .cacheControl(CacheControl.noStore())
                     .body(usuarioService.renovarSesion(actor));
         } catch (DataAccessException exception) {
-            log.warn("No se pudo renovar la sesion", exception);
-            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Validacion de sesion no disponible", exception);
+            log.warn("No se pudo renovar la sesion: {}", exception.getClass().getSimpleName());
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Validacion de sesion no disponible");
         }
     }
 
@@ -134,8 +134,9 @@ public class AuthController {
                     })
                     .isPresent();
         } catch (DataAccessException exception) {
-            log.warn("No se pudo consultar la sesion o el reloj de base de datos", exception);
-            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Validacion de sesion no disponible", exception);
+            log.warn("No se pudo consultar la sesion o el reloj de base de datos: {}",
+                    exception.getClass().getSimpleName());
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Validacion de sesion no disponible");
         }
 
         if (!active) {
@@ -155,8 +156,8 @@ public class AuthController {
         try {
             sessionId = jwtService.parseToken(authorization.substring(7), reloj.ahora().toInstant()).get("sessionId", String.class);
         } catch (DataAccessException exception) {
-            log.warn("No se pudo consultar el reloj de base de datos", exception);
-            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Validacion de sesion no disponible", exception);
+            log.warn("No se pudo consultar el reloj de base de datos: {}", exception.getClass().getSimpleName());
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Validacion de sesion no disponible");
         } catch (JwtException | IllegalArgumentException exception) {
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Token invalido");
         }

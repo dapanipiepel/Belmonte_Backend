@@ -82,8 +82,13 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                 }
             } catch (DataAccessException exception) {
                 SecurityContextHolder.clearContext();
-                log.warn("No se pudo consultar la sesion o el reloj de base de datos", exception);
-                response.sendError(HttpServletResponse.SC_SERVICE_UNAVAILABLE);
+                log.warn("No se pudo consultar la sesion o el reloj de base de datos: {}",
+                        exception.getClass().getSimpleName());
+                response.setStatus(HttpServletResponse.SC_SERVICE_UNAVAILABLE);
+                response.setHeader("Cache-Control", "no-store");
+                response.setCharacterEncoding("UTF-8");
+                response.setContentType("application/json;charset=UTF-8");
+                response.getWriter().write("{\"error\":\"Validacion de sesion no disponible\"}");
                 return;
             } catch (JwtException | IllegalArgumentException | ClassCastException exception) {
                 SecurityContextHolder.clearContext();

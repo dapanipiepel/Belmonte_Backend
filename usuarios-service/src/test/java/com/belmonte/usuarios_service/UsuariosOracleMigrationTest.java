@@ -172,8 +172,70 @@ class UsuariosOracleMigrationTest {
             verificarEmpresas(context);
             verificarPasajeros(context);
             verificarRenovacionGestionSesionesYRevocacionV15(context);
+            verificarPersonasYObservabilidad(context);
             verificarServicioRecuperacion(context);
         }
+    }
+
+    private void verificarPersonasYObservabilidad(ConfigurableApplicationContext context) throws Exception {
+        var jdbc = context.getBean(JdbcTemplate.class);
+        var mapper = context.getBean(ObjectMapper.class);
+        int port = Objects.requireNonNull(context.getEnvironment().getProperty("local.server.port", Integer.class));
+        var http = HttpClient.newHttpClient();
+
+        var loginResp = http.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/api/auth/login"))
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(
+                        "{\"email\":\"usuario-pasajeros@example.invalid\",\"password\":\"password\"}"))
+                .build(), HttpResponse.BodyHandlers.ofString());
+        assertEquals(200, loginResp.statusCode());
+        String tokenAdmin = mapper.readTree(loginResp.body()).get("accessToken").asString();
+
+        // Listado paginado y filtrado de personas en Oracle (incluye subconsulta conUsuario y REPLACE en rut_dni)
+        var pagResp = http.send(HttpRequest.newBuilder(URI.create(
+                        "http://127.0.0.1:" + port + "/api/personas?pagina=0&tamano=5&conUsuario=false&documento=12345678-5"))
+                .header("Authorization", "Bearer " + tokenAdmin)
+                .GET().build(), HttpResponse.BodyHandlers.ofString());
+        assertEquals(200, pagResp.statusCode());
+        assertEquals("no-store", pagResp.headers().firstValue("Cache-Control").orElse(""));
+        assertEquals("nosniff", pagResp.headers().firstValue("X-Content-Type-Options").orElse(""));
+        var pagJson = mapper.readTree(pagResp.body());
+        assertEquals(1, pagJson.get("total").asInt());
+        var personaResumen = pagJson.get("personas").get(0);
+        assertTrue(!personaResumen.has("rutDni"));
+        assertTrue(!personaResumen.has("telefono"));
+        assertEquals("********78-5", personaResumen.get("documentoEnmascarado").asString());
+        long personaId = personaResumen.get("idPersona").asLong();
+
+        // Detalle puntual en Oracle
+        var detResp = http.send(HttpRequest.newBuilder(URI.create(
+                        "http://127.0.0.1:" + port + "/api/personas/" + personaId))
+                .header("Authorization", "Bearer " + tokenAdmin)
+                .GET().build(), HttpResponse.BodyHandlers.ofString());
+        assertEquals(200, detResp.statusCode());
+        assertEquals("12.345.678-5", mapper.readTree(detResp.body()).get("rutDni").asString());
+        assertEquals("321", mapper.readTree(detResp.body()).get("telefono").asString());
+
+        // Actuator health/readiness (incluye sonda db contra Oracle) sin detalles internos, y metrics protegido
+        var healthResp = http.send(HttpRequest.newBuilder(URI.create(
+                        "http://127.0.0.1:" + port + "/actuator/health/readiness"))
+                .GET().build(), HttpResponse.BodyHandlers.ofString());
+        assertEquals(200, healthResp.statusCode());
+        assertEquals("UP", mapper.readTree(healthResp.body()).get("status").asString());
+        assertTrue(!mapper.readTree(healthResp.body()).has("components"));
+
+        assertEquals(401, http.send(HttpRequest.newBuilder(URI.create(
+                        "http://127.0.0.1:" + port + "/actuator/metrics")).GET().build(),
+                HttpResponse.BodyHandlers.discarding()).statusCode());
+        assertEquals(200, http.send(HttpRequest.newBuilder(URI.create(
+                        "http://127.0.0.1:" + port + "/actuator/metrics"))
+                .header("Authorization", "Bearer " + tokenAdmin).GET().build(),
+                HttpResponse.BodyHandlers.discarding()).statusCode());
+        assertEquals(403, http.send(HttpRequest.newBuilder(URI.create(
+                        "http://127.0.0.1:" + port + "/actuator/env"))
+                .header("Authorization", "Bearer " + tokenAdmin).GET().build(),
+                HttpResponse.BodyHandlers.discarding()).statusCode());
+        assertTrue(jdbc.queryForObject("SELECT COUNT(*) FROM personas", Integer.class) >= 1);
     }
 
     private void verificarRenovacionGestionSesionesYRevocacionV15(ConfigurableApplicationContext context) throws Exception {

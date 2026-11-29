@@ -172,5 +172,10 @@ public class IdentidadController {
     public record InvitacionRequest(@NotNull @Positive Long personaId, @NotNull @Positive Long rolId) {}
     public record CorreoRequest(@NotBlank @Email @Size(max = 120) String email) {}
     public record CorreoPruebaRequest(@NotBlank @Size(max = 160) String email) {}
-    public record TokenRequest(@NotBlank @Size(max = 128) String token, @NotBlank @Size(max = 72) String password) {}
+    public record TokenRequest(@NotBlank @Size(max = 128) String token, @NotBlank @Size(max = 72) String password) {
+        @Override
+        public String toString() {
+            return "TokenRequest[***]";
+        }
+    }
 }
