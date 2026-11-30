@@ -3,15 +3,17 @@ package com.belmonte.viajes_service.service;
 import com.google.firebase.messaging.BatchResponse;
 import com.google.firebase.messaging.FirebaseMessaging;
 import com.google.firebase.messaging.FirebaseMessagingException;
+import com.google.firebase.messaging.MessagingErrorCode;
 import com.google.firebase.messaging.MulticastMessage;
 import com.google.firebase.messaging.Notification;
+import com.google.firebase.messaging.SendResponse;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Optional;
-import org.springframework.scheduling.annotation.Scheduled;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 
 @Service
@@ -49,8 +51,32 @@ public class NotificacionPushService {
                 if (reclamo == null) {
                     continue;
                 }
-                enviar(reclamo.evento(), messaging);
-                outbox.marcarEnviada(reclamo.eventId(), reclamo.reclamoId());
+                ResultadoEnvio resultado = enviar(reclamo, messaging);
+                if (!resultado.tokensPermanentes().isEmpty()) {
+                    try {
+                        dispositivos.desactivarTokens(resultado.tokensPermanentes());
+                    } catch (RuntimeException pruneException) {
+                        log.warn("No se pudieron desactivar {} tokens FCM invalidos para {}: {}",
+                                resultado.tokensPermanentes().size(), reclamo.eventId(),
+                                pruneException.getClass().getSimpleName());
+                    }
+                }
+                if (!resultado.tokensTransitorios().isEmpty()) {
+                    outbox.programarReintento(
+                            reclamo.eventId(),
+                            reclamo.reclamoId(),
+                            reclamo.intentos(),
+                            resultado.ultimoError(),
+                            resultado.tokensTransitorios());
+                    log.warn("Envio parcial/fallido para notificacion {} ({} exitosos, {} invalidos, {} para reintento)",
+                            reclamo.eventId(), resultado.exitosos(),
+                            resultado.tokensPermanentes().size(), resultado.tokensTransitorios().size());
+                } else if (resultado.exitosos() == 0 && !resultado.tokensPermanentes().isEmpty()) {
+                    outbox.marcarFallida(reclamo.eventId(), reclamo.reclamoId(),
+                            "Tokens FCM invalidos o no registrados");
+                } else {
+                    outbox.marcarEnviada(reclamo.eventId(), reclamo.reclamoId());
+                }
             } catch (RuntimeException exception) {
                 if (reclamo != null) {
                     try {
@@ -60,7 +86,7 @@ public class NotificacionPushService {
                         log.error("No se pudo reprogramar la notificacion {}: {}",
                                 reclamo.eventId(), persistenciaException.getClass().getSimpleName());
                     }
-                    log.warn("Falló el envío de notificacion {}; se reintentara: {}",
+                    log.warn("Fallo el envio de notificacion {}; se reintentara: {}",
                             reclamo.eventId(), exception.getClass().getSimpleName());
                 } else {
                     log.warn("No se pudo reclamar la notificacion {}: {}",
@@ -70,20 +96,23 @@ public class NotificacionPushService {
         }
     }
 
-    private void enviar(NotificacionPushEvento evento, FirebaseMessaging messaging) {
-        LinkedHashSet<String> tokens = new LinkedHashSet<>();
-        for (Long usuarioId : evento.usuarioIds()) {
-            tokens.addAll(dispositivos.tokensActivos(usuarioId));
-        }
-        if (tokens.isEmpty()) {
-            return;
+    private ResultadoEnvio enviar(NotificacionPushOutboxTransactions.Reclamo reclamo, FirebaseMessaging messaging) {
+        NotificacionPushEvento evento = reclamo.evento();
+        List<String> todosLosTokens = resolverTokensObjetivo(reclamo);
+        if (todosLosTokens.isEmpty()) {
+            return new ResultadoEnvio(0, List.of(), List.of(), null);
         }
 
-        List<String> todosLosTokens = new ArrayList<>(tokens);
+        int exitosos = 0;
+        List<String> permanentes = new ArrayList<>();
+        List<String> transitorios = new ArrayList<>();
+        String ultimoError = null;
+
         for (int inicio = 0; inicio < todosLosTokens.size(); inicio += MAX_TOKENS_PER_MESSAGE) {
             int fin = Math.min(inicio + MAX_TOKENS_PER_MESSAGE, todosLosTokens.size());
+            List<String> lote = todosLosTokens.subList(inicio, fin);
             MulticastMessage mensaje = MulticastMessage.builder()
-                    .addAllTokens(todosLosTokens.subList(inicio, fin))
+                    .addAllTokens(lote)
                     .setNotification(Notification.builder()
                             .setTitle(evento.titulo())
                             .setBody(evento.cuerpo())
@@ -93,12 +122,77 @@ public class NotificacionPushService {
                     .build();
             try {
                 BatchResponse respuesta = messaging.sendEachForMulticast(mensaje);
-                if (respuesta.getFailureCount() > 0) {
-                    throw new IllegalStateException("FCM rechazo uno o mas tokens");
+                List<SendResponse> respuestas = respuesta != null ? respuesta.getResponses() : null;
+                if (respuestas != null && !respuestas.isEmpty()) {
+                    int limite = Math.min(lote.size(), respuestas.size());
+                    for (int i = 0; i < limite; i++) {
+                        SendResponse item = respuestas.get(i);
+                        if (item != null && item.isSuccessful()) {
+                            exitosos++;
+                        } else {
+                            FirebaseMessagingException fcmEx = item != null ? item.getException() : null;
+                            if (esErrorPermanenteDeToken(fcmEx)) {
+                                permanentes.add(lote.get(i));
+                            } else {
+                                transitorios.add(lote.get(i));
+                                ultimoError = extraerCausa(fcmEx);
+                            }
+                        }
+                    }
+                    for (int i = limite; i < lote.size(); i++) {
+                        transitorios.add(lote.get(i));
+                        ultimoError = "FCM_INCOMPLETE_BATCH";
+                    }
+                } else if (respuesta != null && respuesta.getFailureCount() > 0) {
+                    transitorios.addAll(lote);
+                    ultimoError = "FCM_BATCH_FAILURE";
+                } else {
+                    exitosos += lote.size();
                 }
             } catch (FirebaseMessagingException | RuntimeException exception) {
-                throw new IllegalStateException("Fallo de envio FCM", exception);
+                transitorios.addAll(todosLosTokens.subList(inicio, todosLosTokens.size()));
+                ultimoError = exception.getClass().getSimpleName();
+                break;
             }
         }
+
+        return new ResultadoEnvio(exitosos, List.copyOf(permanentes), List.copyOf(transitorios), ultimoError);
     }
+
+    private List<String> resolverTokensObjetivo(NotificacionPushOutboxTransactions.Reclamo reclamo) {
+        if (reclamo.tokensPendientes() != null && !reclamo.tokensPendientes().isEmpty()) {
+            return new ArrayList<>(new LinkedHashSet<>(reclamo.tokensPendientes()));
+        }
+        LinkedHashSet<String> tokens = new LinkedHashSet<>();
+        for (Long usuarioId : reclamo.evento().usuarioIds()) {
+            tokens.addAll(dispositivos.tokensActivos(usuarioId));
+        }
+        return new ArrayList<>(tokens);
+    }
+
+    private boolean esErrorPermanenteDeToken(FirebaseMessagingException exception) {
+        if (exception == null) {
+            return false;
+        }
+        MessagingErrorCode code = exception.getMessagingErrorCode();
+        return code == MessagingErrorCode.UNREGISTERED
+                || code == MessagingErrorCode.INVALID_ARGUMENT
+                || code == MessagingErrorCode.SENDER_ID_MISMATCH;
+    }
+
+    private String extraerCausa(FirebaseMessagingException exception) {
+        if (exception == null) {
+            return "FCM_ERROR";
+        }
+        if (exception.getMessagingErrorCode() != null) {
+            return exception.getMessagingErrorCode().name();
+        }
+        return exception.getClass().getSimpleName();
+    }
+
+    private record ResultadoEnvio(
+            int exitosos,
+            List<String> tokensPermanentes,
+            List<String> tokensTransitorios,
+            String ultimoError) {}
 }

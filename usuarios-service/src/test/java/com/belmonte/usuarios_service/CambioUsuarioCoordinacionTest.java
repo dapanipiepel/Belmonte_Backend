@@ -74,7 +74,7 @@ class CambioUsuarioCoordinacionTest {
     @DynamicPropertySource
     static void properties(DynamicPropertyRegistry registry) {
         registry.add("jwt.secret", () -> "test-jwt-secret-not-for-deployment");
-        registry.add("internal.api.secret", () -> "test-internal-secret");
+        registry.add("internal.api.secret", () -> "test-internal-api-secret-minimum-32-bytes");
         registry.add("viajes.service.uri", () -> "http://127.0.0.1:" + VIAJES.getAddress().getPort());
         registry.add("spring.datasource.url", () -> "jdbc:h2:mem:usuarioscoordinacion;DB_CLOSE_DELAY=-1");
     }
@@ -401,7 +401,7 @@ class CambioUsuarioCoordinacionTest {
             boolean cierre = path.endsWith("/cerrar");
             String id = path.substring("/internal/barreras/".length()).replace("/cerrar", "");
             String body = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
-            if (!"test-internal-secret".equals(exchange.getRequestHeaders().getFirst("X-Belmonte-Internal-Secret"))
+            if (!"test-internal-api-secret-minimum-32-bytes".equals(exchange.getRequestHeaders().getFirst("X-Belmonte-Internal-Secret"))
                     || !body.contains("\"tipo\":\"CONDUCTOR\"")) {
                 responder(exchange, 403, "");
                 return;

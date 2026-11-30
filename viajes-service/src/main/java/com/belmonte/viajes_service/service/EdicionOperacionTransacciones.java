@@ -104,6 +104,7 @@ public class EdicionOperacionTransacciones {
 
         Resultado resultado;
         try {
+            traslados.bloquearOperaciones();
             var traslado = traslados.editar(trasladoId, request, actorId);
             resultado = new Resultado(
                     200,

@@ -48,11 +48,21 @@ public class NotificacionPushOutbox {
     @Column(name = "creado_en", nullable = false)
     private OffsetDateTime creadoEn;
 
+    @Column(name = "expira_en", nullable = false)
+    private OffsetDateTime expiraEn;
+
     @Column(name = "enviado_en")
     private OffsetDateTime enviadoEn;
 
+    @Column(name = "fallido_en")
+    private OffsetDateTime fallidoEn;
+
     @Column(name = "ultimo_error", length = 100)
     private String ultimoError;
+
+    @Lob
+    @Column(name = "tokens_pendientes_json")
+    private String tokensPendientesJson;
 
     public NotificacionPushOutbox() {}
 
@@ -66,6 +76,10 @@ public class NotificacionPushOutbox {
     public void setIntentos(int intentos) { this.intentos = intentos; }
     public void setDisponibleEn(OffsetDateTime disponibleEn) { this.disponibleEn = disponibleEn; }
     public void setCreadoEn(OffsetDateTime creadoEn) { this.creadoEn = creadoEn; }
+    public void setExpiraEn(OffsetDateTime expiraEn) { this.expiraEn = expiraEn; }
+    public void setFallidoEn(OffsetDateTime fallidoEn) { this.fallidoEn = fallidoEn; }
+    public void setTokensPendientesJson(String tokensPendientesJson) { this.tokensPendientesJson = tokensPendientesJson; }
+
     public String getEventId() { return eventId; }
     public Long getTrasladoId() { return trasladoId; }
     public String getUsuarioIdsJson() { return usuarioIdsJson; }
@@ -75,4 +89,8 @@ public class NotificacionPushOutbox {
     public String getEstado() { return estado; }
     public int getIntentos() { return intentos; }
     public String getReclamoId() { return reclamoId; }
+    public OffsetDateTime getExpiraEn() { return expiraEn; }
+    public OffsetDateTime getFallidoEn() { return fallidoEn; }
+    public String getUltimoError() { return ultimoError; }
+    public String getTokensPendientesJson() { return tokensPendientesJson; }
 }

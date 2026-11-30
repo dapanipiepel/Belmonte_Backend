@@ -17,6 +17,7 @@ import com.belmonte.viajes_service.service.CambioTrasladoTransacciones;
 import com.belmonte.viajes_service.service.EdicionIdempotenteService;
 import com.belmonte.viajes_service.service.EdicionOperacionTransacciones;
 import com.belmonte.viajes_service.security.IdentidadSesion;
+import com.belmonte.viajes_service.security.SecretValidation;
 import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.security.Keys;
@@ -72,9 +73,10 @@ public class TrasladoController {
         this.creaciones = creaciones;
         this.cambios = cambios;
         this.ediciones = ediciones;
+        String validatedSecret = SecretValidation.requireStrongSecret("jwt.secret", secret);
         try {
             byte[] keyBytes = MessageDigest.getInstance("SHA-256")
-                    .digest(secret.getBytes(StandardCharsets.UTF_8));
+                    .digest(validatedSecret.getBytes(StandardCharsets.UTF_8));
             this.key = Keys.hmacShaKeyFor(keyBytes);
         } catch (Exception exception) {
             throw new IllegalStateException("No se pudo configurar JWT", exception);

@@ -6,7 +6,10 @@ import java.util.List;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
+import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -31,4 +34,18 @@ public class InternalDispositivoController {
         }
         return dispositivos.tokensActivos(usuarioId);
     }
+
+    @PostMapping("/internal/dispositivos/desactivar")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void desactivarTokensInvalidos(
+            @RequestHeader(value = "X-Belmonte-Internal-Secret", required = false) String secret,
+            @RequestBody(required = false) DesactivarTokensRequest request) {
+        authentication.requireValidSecret(secret);
+        if (request == null || request.tokens() == null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Lista de tokens requerida");
+        }
+        dispositivos.desactivarPorTokens(request.tokens());
+    }
+
+    public record DesactivarTokensRequest(List<String> tokens) {}
 }

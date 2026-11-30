@@ -45,12 +45,14 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             @Value("${jwt.secret}") String secret,
             @Value("${usuarios.service.uri:http://127.0.0.1:8081}") String usuariosServiceUri,
             @Value("${internal.api.secret}") String internalApiSecret) {
+        String validatedJwtSecret = SecretValidation.requireStrongSecret("jwt.secret", secret);
+        String validatedInternalSecret = SecretValidation.requireStrongSecret("internal.api.secret", internalApiSecret);
         try {
             byte[] keyBytes = MessageDigest.getInstance("SHA-256")
-                    .digest(secret.getBytes(StandardCharsets.UTF_8));
+                    .digest(validatedJwtSecret.getBytes(StandardCharsets.UTF_8));
             this.key = Keys.hmacShaKeyFor(keyBytes);
             this.usuariosServiceUri = usuariosServiceUri;
-            this.internalApiSecret = internalApiSecret;
+            this.internalApiSecret = validatedInternalSecret;
             this.httpClient = HttpClient.newBuilder()
                     .connectTimeout(Duration.ofSeconds(3))
                     .build();

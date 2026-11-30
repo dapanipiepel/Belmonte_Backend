@@ -38,7 +38,7 @@ import tools.jackson.databind.ObjectMapper;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
         "jwt.secret=test-jwt-secret-not-for-deployment",
-        "internal.api.secret=test-internal-secret",
+        "internal.api.secret=test-internal-api-secret-minimum-32-bytes",
         "spring.datasource.url=jdbc:h2:mem:usuariosauthtest;DB_CLOSE_DELAY=-1"
 })
 @AutoConfigureMockMvc
@@ -134,15 +134,15 @@ class SessionValidationHttpTest {
                 java.time.OffsetDateTime.class, sesion);
         assertEquals(vencimientoToken, vencimientoSesion.toInstant());
         mvc.perform(get("/api/auth/sessions/{id}/validate", sesion)
-                .header("X-Belmonte-Internal-Secret", "test-internal-secret")
+                .header("X-Belmonte-Internal-Secret", "test-internal-api-secret-minimum-32-bytes")
                 .param("jwtExpiraEn", Long.toString(vencimientoToken.toEpochMilli()))).andExpect(status().isOk());
         mvc.perform(get("/api/auth/sessions/{id}/validate", sesion)
-                .header("X-Belmonte-Internal-Secret", "test-internal-secret")
+                .header("X-Belmonte-Internal-Secret", "test-internal-api-secret-minimum-32-bytes")
                 .param("jwtExpiraEn", "0")).andExpect(status().isUnauthorized());
         doReturn(vencimientoSesion.plusSeconds(1)).when(reloj).ahora();
         try {
             mvc.perform(get("/api/auth/sessions/{id}/validate", sesion)
-                    .header("X-Belmonte-Internal-Secret", "test-internal-secret"))
+                    .header("X-Belmonte-Internal-Secret", "test-internal-api-secret-minimum-32-bytes"))
                     .andExpect(status().isUnauthorized());
             mvc.perform(post("/api/auth/logout").header("Authorization", "Bearer " + token))
                     .andExpect(status().isUnauthorized());
@@ -152,7 +152,7 @@ class SessionValidationHttpTest {
         doThrow(new DataAccessResourceFailureException("Reloj no disponible")).when(reloj).ahora();
         try {
             mvc.perform(get("/api/auth/sessions/{id}/validate", sesion)
-                    .header("X-Belmonte-Internal-Secret", "test-internal-secret")).andExpect(status().isServiceUnavailable());
+                    .header("X-Belmonte-Internal-Secret", "test-internal-api-secret-minimum-32-bytes")).andExpect(status().isServiceUnavailable());
             mvc.perform(post("/api/auth/logout").header("Authorization", "Bearer " + token))
                     .andExpect(status().isServiceUnavailable());
         } finally {
@@ -162,16 +162,16 @@ class SessionValidationHttpTest {
                 + "WHERE sesion_id = ? AND fecha_expiracion_instante IS NOT NULL", Integer.class, sesion));
         jdbc.update("UPDATE sesiones_usuario SET fecha_expiracion = DATEADD('DAY', -1, CURRENT_TIMESTAMP) WHERE sesion_id = ?", sesion);
         mvc.perform(get("/api/auth/sessions/{id}/validate", sesion)
-                .header("X-Belmonte-Internal-Secret", "test-internal-secret")).andExpect(status().isOk());
+                .header("X-Belmonte-Internal-Secret", "test-internal-api-secret-minimum-32-bytes")).andExpect(status().isOk());
         jdbc.update("UPDATE sesiones_usuario SET fecha_expiracion_instante = DATEADD('SECOND', -1, CURRENT_TIMESTAMP), "
                 + "fecha_expiracion = DATEADD('DAY', 1, CURRENT_TIMESTAMP) WHERE sesion_id = ?", sesion);
         mvc.perform(get("/api/auth/sessions/{id}/validate", sesion)
-                .header("X-Belmonte-Internal-Secret", "test-internal-secret")).andExpect(status().isUnauthorized());
+                .header("X-Belmonte-Internal-Secret", "test-internal-api-secret-minimum-32-bytes")).andExpect(status().isUnauthorized());
         mvc.perform(post("/api/auth/logout").header("Authorization", "Bearer " + token))
                 .andExpect(status().isUnauthorized());
         jdbc.update("UPDATE sesiones_usuario SET fecha_expiracion_instante = NULL WHERE sesion_id = ?", sesion);
         mvc.perform(get("/api/auth/sessions/{id}/validate", sesion)
-                .header("X-Belmonte-Internal-Secret", "test-internal-secret")).andExpect(status().isUnauthorized());
+                .header("X-Belmonte-Internal-Secret", "test-internal-api-secret-minimum-32-bytes")).andExpect(status().isUnauthorized());
         mvc.perform(post("/api/auth/logout").header("Authorization", "Bearer " + token))
                 .andExpect(status().isUnauthorized());
         jdbc.update("UPDATE sesiones_usuario SET fecha_expiracion_instante = DATEADD('HOUR', 1, CURRENT_TIMESTAMP) WHERE sesion_id = ?", sesion);
@@ -241,7 +241,7 @@ class SessionValidationHttpTest {
         HttpRequest wrongSecret = HttpRequest.newBuilder(uri)
                 .header("X-Belmonte-Internal-Secret", "incorrecta").GET().build();
         HttpRequest correctSecret = HttpRequest.newBuilder(uri)
-                .header("X-Belmonte-Internal-Secret", "test-internal-secret").GET().build();
+                .header("X-Belmonte-Internal-Secret", "test-internal-api-secret-minimum-32-bytes").GET().build();
         assertEquals(403, client.send(noSecret, HttpResponse.BodyHandlers.discarding()).statusCode());
         assertEquals(403, client.send(wrongSecret, HttpResponse.BodyHandlers.discarding()).statusCode());
         assertEquals(401, client.send(correctSecret, HttpResponse.BodyHandlers.discarding()).statusCode());
@@ -271,23 +271,23 @@ class SessionValidationHttpTest {
         mvc.perform(get("/internal/conductores/{id}", usuario)
                 .header("X-Belmonte-Internal-Secret", "incorrecta")).andExpect(status().isForbidden());
         mvc.perform(get("/internal/conductores/{id}", usuario)
-                .header("X-Belmonte-Internal-Secret", "test-internal-secret"))
+                .header("X-Belmonte-Internal-Secret", "test-internal-api-secret-minimum-32-bytes"))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.usuarioId").value(usuario))
                 .andExpect(jsonPath("$.rol").value("CONDUCTOR")).andExpect(jsonPath("$.activo").value(true));
         jdbc.update("UPDATE usuarios SET activo = 0, rol_id = ? WHERE id_usuario = ?", cliente, usuario);
         mvc.perform(get("/internal/conductores/{id}", usuario)
-                .header("X-Belmonte-Internal-Secret", "test-internal-secret"))
+                .header("X-Belmonte-Internal-Secret", "test-internal-api-secret-minimum-32-bytes"))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.rol").value("CLIENTE"))
                 .andExpect(jsonPath("$.activo").value(false));
         mvc.perform(get("/internal/conductores/999999999")
-                .header("X-Belmonte-Internal-Secret", "test-internal-secret"))
+                .header("X-Belmonte-Internal-Secret", "test-internal-api-secret-minimum-32-bytes"))
                 .andExpect(status().isNotFound());
         HttpClient client = HttpClient.newHttpClient();
         URI uri = URI.create("http://127.0.0.1:" + port + "/internal/conductores/999999999");
         assertEquals(403, client.send(HttpRequest.newBuilder(uri).GET().build(),
                 HttpResponse.BodyHandlers.discarding()).statusCode());
         assertEquals(404, client.send(HttpRequest.newBuilder(uri)
-                .header("X-Belmonte-Internal-Secret", "test-internal-secret").GET().build(),
+                .header("X-Belmonte-Internal-Secret", "test-internal-api-secret-minimum-32-bytes").GET().build(),
                 HttpResponse.BodyHandlers.discarding()).statusCode());
     }
 }

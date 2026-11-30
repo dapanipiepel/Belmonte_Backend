@@ -45,7 +45,7 @@ class SessionValidationHttpTest {
     @DynamicPropertySource
     static void properties(DynamicPropertyRegistry registry) {
         registry.add("jwt.secret", () -> JWT_SECRET);
-        registry.add("internal.api.secret", () -> "test-internal-secret");
+        registry.add("internal.api.secret", () -> "test-internal-api-secret-minimum-32-bytes");
         registry.add("usuarios.service.uri", () -> "http://127.0.0.1:" + SESSIONS.getAddress().getPort());
         registry.add("spring.datasource.url", () -> "jdbc:h2:mem:vehiculosauthtest;DB_CLOSE_DELAY=-1");
     }
@@ -92,23 +92,23 @@ class SessionValidationHttpTest {
         mvc.perform(get("/internal/vehiculos/{id}", id)
                 .header("X-Belmonte-Internal-Secret", "incorrecta")).andExpect(status().isForbidden());
         mvc.perform(get("/internal/vehiculos/{id}", id)
-                .header("X-Belmonte-Internal-Secret", "test-internal-secret"))
+                .header("X-Belmonte-Internal-Secret", "test-internal-api-secret-minimum-32-bytes"))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.vehiculoId").value(id))
                 .andExpect(jsonPath("$.capacidadPasajeros").value(4))
                 .andExpect(jsonPath("$.activo").value(true));
         jdbc.update("UPDATE vehiculos SET activo = false WHERE id_vehiculo = ?", id);
         mvc.perform(get("/internal/vehiculos/{id}", id)
-                .header("X-Belmonte-Internal-Secret", "test-internal-secret"))
+                .header("X-Belmonte-Internal-Secret", "test-internal-api-secret-minimum-32-bytes"))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.activo").value(false));
         mvc.perform(get("/internal/vehiculos/999999999")
-                .header("X-Belmonte-Internal-Secret", "test-internal-secret"))
+                .header("X-Belmonte-Internal-Secret", "test-internal-api-secret-minimum-32-bytes"))
                 .andExpect(status().isNotFound());
         HttpClient client = HttpClient.newHttpClient();
         URI uri = URI.create("http://127.0.0.1:" + port + "/internal/vehiculos/999999999");
         assertEquals(403, client.send(HttpRequest.newBuilder(uri).GET().build(),
                 HttpResponse.BodyHandlers.discarding()).statusCode());
         assertEquals(404, client.send(HttpRequest.newBuilder(uri)
-                .header("X-Belmonte-Internal-Secret", "test-internal-secret").GET().build(),
+                .header("X-Belmonte-Internal-Secret", "test-internal-api-secret-minimum-32-bytes").GET().build(),
                 HttpResponse.BodyHandlers.discarding()).statusCode());
     }
 

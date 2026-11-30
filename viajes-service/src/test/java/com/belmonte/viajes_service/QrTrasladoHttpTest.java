@@ -45,7 +45,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class QrTrasladoHttpTest {
 
     private static final String JWT_SECRET = "test-qr-http-jwt-secret-not-for-deployment";
-    private static final String INTERNAL_SECRET = "test-qr-http-internal-secret";
+    private static final String INTERNAL_SECRET = "test-qr-http-internal-secret-minimum-32-bytes";
     private static final KeyPair ACTIVE_KEY_PAIR = QrSigningKeyManager.generateEphemeralP256KeyPair();
     private static final KeyPair PREVIOUS_KEY_PAIR = QrSigningKeyManager.generateEphemeralP256KeyPair();
     private static final HttpServer MOCK_UPSTREAM = startMockUpstream();

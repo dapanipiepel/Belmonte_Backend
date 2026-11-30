@@ -25,10 +25,12 @@ import java.time.OffsetDateTime;
 import java.util.Set;
 
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 import static org.mockito.Mockito.verify;
 import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
 
 class TrasladoServiceTest {
 
@@ -226,6 +228,8 @@ class TrasladoServiceTest {
         idField.set(traslado, 10L);
 
         EstadoTraslado enCurso = new EstadoTraslado("EN_CURSO", "En curso");
+        when(estados.lockOperaciones())
+                .thenReturn(java.util.Optional.of(new EstadoTraslado("PENDIENTE", "Pendiente")));
         when(traslados.findById(10L)).thenReturn(java.util.Optional.of(traslado));
         when(historial.findByTraslado_IdOrderByFechaCambioDescIdDesc(10L))
                 .thenReturn(java.util.List.of(
@@ -245,6 +249,9 @@ class TrasladoServiceTest {
                 ResponseStatusException.class,
                 () -> service.editar(10L, request, 99L));
         assertEquals(409, error.getStatusCode().value());
+        InOrder order = inOrder(estados, traslados);
+        order.verify(estados).lockOperaciones();
+        order.verify(traslados).findById(10L);
     }
 
     @Test
@@ -268,6 +275,7 @@ class TrasladoServiceTest {
         idField.set(traslado, 10L);
 
         EstadoTraslado pendiente = new EstadoTraslado("PENDIENTE", "Pendiente");
+        when(estados.lockOperaciones()).thenReturn(java.util.Optional.of(pendiente));
         when(traslados.findById(10L)).thenReturn(java.util.Optional.of(traslado));
         when(ubicaciones.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
         when(traslados.saveAndFlush(any())).thenAnswer(invocation -> invocation.getArgument(0));

@@ -17,7 +17,7 @@ import tools.jackson.databind.ObjectMapper;
 
 @SpringBootTest(properties = {
         "jwt.secret=test-jwt-secret-not-for-deployment",
-        "internal.api.secret=test-internal-secret",
+        "internal.api.secret=test-internal-api-secret-minimum-32-bytes",
         "spring.datasource.url=jdbc:h2:mem:comunas;DB_CLOSE_DELAY=-1"
 })
 @AutoConfigureMockMvc
@@ -57,13 +57,13 @@ class ComunaHttpTest {
         mvc.perform(get("/internal/comunas/{id}", comunaA)).andExpect(status().isForbidden());
         mvc.perform(get("/internal/comunas/{id}", comunaA).header("X-Belmonte-Internal-Secret", "incorrecta"))
                 .andExpect(status().isForbidden());
-        mvc.perform(get("/internal/comunas/{id}", comunaA).header("X-Belmonte-Internal-Secret", "test-internal-secret"))
+        mvc.perform(get("/internal/comunas/{id}", comunaA).header("X-Belmonte-Internal-Secret", "test-internal-api-secret-minimum-32-bytes"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.idComuna").value(comunaA))
                 .andExpect(jsonPath("$.idRegion").value(regionA));
-        mvc.perform(get("/internal/comunas/999999").header("X-Belmonte-Internal-Secret", "test-internal-secret"))
+        mvc.perform(get("/internal/comunas/999999").header("X-Belmonte-Internal-Secret", "test-internal-api-secret-minimum-32-bytes"))
                 .andExpect(status().isNotFound());
-        mvc.perform(get("/internal/comunas/0").header("X-Belmonte-Internal-Secret", "test-internal-secret"))
+        mvc.perform(get("/internal/comunas/0").header("X-Belmonte-Internal-Secret", "test-internal-api-secret-minimum-32-bytes"))
                 .andExpect(status().isBadRequest());
         mvc.perform(post("/api/auth/logout").header("Authorization", "Bearer " + token))
                 .andExpect(status().isOk());

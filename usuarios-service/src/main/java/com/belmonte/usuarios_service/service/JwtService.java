@@ -1,5 +1,6 @@
 package com.belmonte.usuarios_service.service;
 
+import com.belmonte.usuarios_service.security.SecretValidation;
 import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.security.Keys;
@@ -24,10 +25,11 @@ public class JwtService {
     public JwtService(
             @Value("${jwt.secret}") String secret,
             @Value("${jwt.expiration:43200000}") long expirationMillis) {
+        String validatedSecret = SecretValidation.requireStrongSecret("jwt.secret", secret);
         byte[] keyBytes;
         try {
             keyBytes = MessageDigest.getInstance("SHA-256")
-                    .digest(secret.getBytes(StandardCharsets.UTF_8));
+                    .digest(validatedSecret.getBytes(StandardCharsets.UTF_8));
         } catch (NoSuchAlgorithmException exception) {
             throw new IllegalStateException("SHA-256 no disponible", exception);
         }

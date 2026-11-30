@@ -121,16 +121,22 @@ class ViajesOracleMigrationTest {
         resources.start();
         try {
             String uri = "http://127.0.0.1:" + resources.getAddress().getPort();
+            String qrPrivateKeyBase64 = java.util.Base64.getEncoder().encodeToString(
+                    com.belmonte.viajes_service.service.QrSigningKeyManager
+                            .generateEphemeralP256KeyPair().getPrivate().getEncoded());
             ConfigurableEnvironment environment = new StandardEnvironment();
             environment.getPropertySources().addFirst(new MapPropertySource("oracleTest", Map.of(
                     "VIAJES_DB_URL", url, "VIAJES_DB_USER", username, "VIAJES_DB_PASSWORD", password,
+                    "JWT_SECRET", "oracle-test-jwt-secret-minimum-32-bytes-01",
+                    "INTERNAL_API_SECRET", "oracle-test-internal-secret-minimum-32-bytes-01",
+                    "QR_SIGNING_PRIVATE_KEY_PEM", qrPrivateKeyBase64,
                     "server.port", "0", "usuarios.service.uri", uri, "vehiculos.service.uri", uri)));
             try (ConfigurableApplicationContext context = new SpringApplicationBuilder(ViajesServiceApplication.class)
                     .environment(environment).profiles("oracle").web(WebApplicationType.SERVLET).run()) {
                 Flyway flyway = Flyway.configure().dataSource(url, username, password).load();
                 assertEquals(0, flyway.migrate().migrationsExecuted);
                 assertTrue(flyway.validateWithResult().validationSuccessful);
-                assertEquals("8", flyway.info().current().getVersion().getVersion());
+                assertEquals("12", flyway.info().current().getVersion().getVersion());
                 verifyConstraints(url, username, password);
                 verifyRepositories(context, url, username, password);
                 verifyConcurrentCreation(context);
@@ -564,10 +570,25 @@ class ViajesOracleMigrationTest {
             }
             statement.executeUpdate("UPDATE traslados SET fecha_actualizacion = "
                     + "TO_TIMESTAMP_TZ('2000-01-01 00:00 +00:00', 'YYYY-MM-DD HH24:MI TZH:TZM')");
-            try (ResultSet result = statement.executeQuery("SELECT EXTRACT(YEAR FROM fecha_actualizacion) FROM traslados")) {
+            try (ResultSet result = statement.executeQuery("SELECT EXTRACT(YEAR FROM fecha_actualizacion), version FROM traslados")) {
                 assertTrue(result.next());
                 assertTrue(result.getInt(1) > 2000);
+                assertEquals(0L, result.getLong(2));
             }
+            statement.executeUpdate("INSERT INTO barreras_recurso "
+                    + "(operacion_id, tipo_recurso, recurso_id, estado, proposito, expira_en) "
+                    + "VALUES ('11111111-1111-1111-1111-111111111111', 'CONDUCTOR', 99, 'ABIERTA', 'BAJA', SYSTIMESTAMP + INTERVAL '5' MINUTE)");
+            statement.executeUpdate("INSERT INTO notificaciones_push_outbox "
+                    + "(event_id, traslado_id, usuario_ids_json, estado_traslado, titulo, cuerpo, estado, intentos, "
+                    + "disponible_en, creado_en, expira_en, fallido_en, ultimo_error) "
+                    + "VALUES ('22222222-2222-2222-2222-222222222222', 1, '[1]', 'ASIGNADO', 'T', 'C', 'FALLIDA', 3, "
+                    + "SYSTIMESTAMP, SYSTIMESTAMP, SYSTIMESTAMP + INTERVAL '24' HOUR, SYSTIMESTAMP, 'DLQ')");
+            assertEquals(2290, assertThrows(SQLException.class, () -> statement.executeUpdate(
+                    "INSERT INTO notificaciones_push_outbox "
+                    + "(event_id, traslado_id, usuario_ids_json, estado_traslado, titulo, cuerpo, estado, intentos, "
+                    + "disponible_en, creado_en, expira_en) "
+                    + "VALUES ('33333333-3333-3333-3333-333333333333', 1, '[1]', 'ASIGNADO', 'T', 'C', 'DESCONOCIDO', 0, "
+                    + "SYSTIMESTAMP, SYSTIMESTAMP, SYSTIMESTAMP + INTERVAL '24' HOUR)")).getErrorCode());
             connection.rollback();
         }
     }

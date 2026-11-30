@@ -14,6 +14,7 @@ import jakarta.persistence.Id;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
+import jakarta.persistence.Version;
 import org.hibernate.annotations.ColumnDefault;
 import org.hibernate.annotations.Generated;
 import org.hibernate.generator.EventType;
@@ -55,6 +56,10 @@ public class Traslado {
     @Column(name = "numero_vuelo", length = 30)
     private String numeroVuelo;
 
+    @Version
+    @Column(name = "version", nullable = false)
+    private Long version;
+
     @Generated
     @ColumnDefault("CURRENT_TIMESTAMP")
     @Column(name = "fecha_creacion", nullable = false)
@@ -94,6 +99,7 @@ public class Traslado {
     public OffsetDateTime getFechaHoraViaje() { return fechaHoraViaje; }
     public OffsetDateTime getFechaHoraTerminoEstimado() { return fechaHoraTerminoEstimado; }
     public String getNumeroVuelo() { return numeroVuelo; }
+    public Long getVersion() { return version; }
     public OffsetDateTime getFechaCreacion() { return fechaCreacion; }
     public OffsetDateTime getFechaActualizacion() { return fechaActualizacion; }
     public Set<Long> getPasajeros() { return Set.copyOf(pasajeros); }

@@ -75,7 +75,7 @@ import tools.jackson.databind.ObjectMapper;
 @AutoConfigureMockMvc
 class AsignacionAuthenticationTest {
     private static final String JWT_SECRET = "test-jwt-secret-not-for-deployment";
-    private static final String INTERNAL_SECRET = "test-internal-secret";
+    private static final String INTERNAL_SECRET = "test-internal-api-secret-minimum-32-bytes";
     private static volatile String ultimaConsultaSesion;
     private static final HttpServer SESSIONS = startSessionService();
     private static volatile CountDownLatch simultaneousSessions;

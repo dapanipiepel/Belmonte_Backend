@@ -169,10 +169,9 @@ public class TrasladoService {
             throw new ResponseStatusException(
                     HttpStatus.CONFLICT, "El traslado no admite reasignacion");
         }
-        if (barreras.existsByTipoRecursoAndRecursoIdAndEstadoAndOperacionIdNot(
-                "CONDUCTOR", request.conductorId(), "ABIERTA", barreraConductor)
-                || barreras.existsByTipoRecursoAndRecursoIdAndEstadoAndOperacionIdNot(
-                        "VEHICULO", request.vehiculoId(), "ABIERTA", barreraVehiculo)) {
+        OffsetDateTime ahora = OffsetDateTime.now(ZoneOffset.UTC);
+        if (barreras.existsActivaExcluyendo("CONDUCTOR", request.conductorId(), barreraConductor, ahora)
+                || barreras.existsActivaExcluyendo("VEHICULO", request.vehiculoId(), barreraVehiculo, ahora)) {
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Recurso con operacion pendiente");
         }
 
@@ -210,6 +209,7 @@ public class TrasladoService {
 
     @Transactional
     public Traslado editar(Long trasladoId, EditarTrasladoRequest request, Long actorId) {
+        bloquearOperaciones();
         Traslado traslado = trasladoRepository.findById(trasladoId)
                 .orElseThrow(() -> new ResponseStatusException(
                         HttpStatus.NOT_FOUND, "Traslado no encontrado"));

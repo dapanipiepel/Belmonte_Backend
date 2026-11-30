@@ -12,9 +12,13 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -25,6 +29,9 @@ import tools.jackson.databind.ObjectMapper;
 
 @Service
 public class AsignacionOperacionTransacciones {
+    private static final Logger log = LoggerFactory.getLogger(AsignacionOperacionTransacciones.class);
+    private static final int RECONCILIACION_BATCH_SIZE = 100;
+
     private final OperacionTrasladoRepository operaciones;
     private final TrasladoService traslados;
     private final ObjectMapper json;
@@ -63,8 +70,12 @@ public class AsignacionOperacionTransacciones {
         if (anterior != null) {
             return new Preparacion(anterior, 0);
         }
-        barreras.prepararAsignacion(idBarrera(clave, "CONDUCTOR"), request.conductorId(),
+        boolean preparada = barreras.prepararAsignacion(idBarrera(clave, "CONDUCTOR"), request.conductorId(),
                 idBarrera(clave, "VEHICULO"), request.vehiculoId());
+        if (!preparada) {
+            operacion.expirar();
+            return new Preparacion(error(HttpStatus.CONFLICT.value(), "Clave de idempotencia expirada"), 0);
+        }
         var traslado = traslados.buscar(trasladoId).orElse(null);
         if (traslado == null) {
             Resultado resultado = completar(operacion, clave, request,
@@ -85,6 +96,12 @@ public class AsignacionOperacionTransacciones {
         if (anterior != null) {
             return anterior;
         }
+        String conductor = idBarrera(clave, "CONDUCTOR");
+        String vehiculo = idBarrera(clave, "VEHICULO");
+        if (!barreras.verificarAsignacionActiva(conductor, request.conductorId(), vehiculo, request.vehiculoId())) {
+            operacion.expirar();
+            return error(HttpStatus.CONFLICT.value(), "Clave de idempotencia expirada");
+        }
         return completar(operacion, clave, request, error(codigo, mensaje));
     }
 
@@ -98,7 +115,10 @@ public class AsignacionOperacionTransacciones {
         }
         String conductor = idBarrera(clave, "CONDUCTOR");
         String vehiculo = idBarrera(clave, "VEHICULO");
-        barreras.verificarAsignacion(conductor, request.conductorId(), vehiculo, request.vehiculoId());
+        if (!barreras.verificarAsignacionActiva(conductor, request.conductorId(), vehiculo, request.vehiculoId())) {
+            operacion.expirar();
+            return error(HttpStatus.CONFLICT.value(), "Clave de idempotencia expirada");
+        }
         Resultado resultado;
         try {
             var traslado = traslados.asignar(trasladoId, request, actorId, conductor, vehiculo);
@@ -174,6 +194,40 @@ public class AsignacionOperacionTransacciones {
     @Transactional
     public void limpiarRespuestasExpiradas() {
         operaciones.expirarRespuestas(ahora());
+    }
+
+    @Transactional
+    public int reconciliarOperacionesPendientes() {
+        OffsetDateTime ahora = ahora();
+        OffsetDateTime limiteCreacion = ahora.minusSeconds(barreras.leaseSeconds());
+        List<String> candidatas = operaciones.findClavesPendientesExpiradas(
+                limiteCreacion, ahora, PageRequest.of(0, RECONCILIACION_BATCH_SIZE));
+        if (candidatas.isEmpty()) {
+            return 0;
+        }
+        List<OperacionTraslado> bloqueadas = operaciones.findPendientesForUpdateSkipLocked(candidatas);
+        int reconciliadas = 0;
+        for (OperacionTraslado op : bloqueadas) {
+            boolean vencidaPorTiempo = op.getCreadoEn() != null && !op.getCreadoEn().isAfter(limiteCreacion);
+            boolean vencidaPorJwt = op.getJwtOriginalExpiraEn() != null
+                    && !op.getJwtOriginalExpiraEn().isAfter(ahora);
+            if (!"PENDIENTE".equals(op.getEstadoOperacion()) || (!vencidaPorTiempo && !vencidaPorJwt)) {
+                continue;
+            }
+            if ("asignar".equals(op.getOperacion())) {
+                barreras.liberarBarrerasAsignacionExpiradas(
+                        idBarrera(op.getClave(), "CONDUCTOR"),
+                        idBarrera(op.getClave(), "VEHICULO"));
+            }
+            op.expirar();
+            reconciliadas++;
+            log.warn("Operacion pendiente expirada por reconciliacion (operacion={}, clave={})",
+                    op.getOperacion(), op.getClave());
+        }
+        if (reconciliadas > 0) {
+            operaciones.flush();
+        }
+        return reconciliadas;
     }
 
     private Resultado error(int codigo, String mensaje) {

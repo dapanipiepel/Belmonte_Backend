@@ -30,23 +30,50 @@ public interface NotificacionPushOutboxRepository extends JpaRepository<Notifica
     int reclamar(@Param("eventId") String eventId, @Param("reclamoId") String reclamoId,
                  @Param("ahora") OffsetDateTime ahora, @Param("reclamoHasta") OffsetDateTime reclamoHasta);
 
-    @Modifying
+    @Modifying(clearAutomatically = true)
     @Query("""
             update NotificacionPushOutbox o
             set o.estado = 'ENVIADA', o.enviadoEn = :ahora,
-                o.reclamoHasta = null, o.reclamoId = null, o.ultimoError = null
+                o.reclamoHasta = null, o.reclamoId = null,
+                o.ultimoError = null, o.tokensPendientesJson = null
             where o.eventId = :eventId and o.estado = 'PROCESANDO' and o.reclamoId = :reclamoId
             """)
     int marcarEnviada(@Param("eventId") String eventId, @Param("reclamoId") String reclamoId,
                       @Param("ahora") OffsetDateTime ahora);
 
-    @Modifying
+    @Modifying(clearAutomatically = true)
     @Query("""
             update NotificacionPushOutbox o
             set o.estado = 'PENDIENTE', o.disponibleEn = :disponibleEn,
-                o.reclamoHasta = null, o.reclamoId = null, o.ultimoError = :ultimoError
+                o.reclamoHasta = null, o.reclamoId = null,
+                o.ultimoError = :ultimoError, o.tokensPendientesJson = :tokensPendientesJson
             where o.eventId = :eventId and o.estado = 'PROCESANDO' and o.reclamoId = :reclamoId
             """)
     int reintentar(@Param("eventId") String eventId, @Param("reclamoId") String reclamoId,
-                   @Param("disponibleEn") OffsetDateTime disponibleEn, @Param("ultimoError") String ultimoError);
+                   @Param("disponibleEn") OffsetDateTime disponibleEn,
+                   @Param("ultimoError") String ultimoError,
+                   @Param("tokensPendientesJson") String tokensPendientesJson);
+
+    @Modifying(clearAutomatically = true)
+    @Query("""
+            update NotificacionPushOutbox o
+            set o.estado = 'FALLIDA', o.fallidoEn = :ahora,
+                o.reclamoHasta = null, o.reclamoId = null,
+                o.ultimoError = :ultimoError, o.tokensPendientesJson = null
+            where o.eventId = :eventId and o.estado = 'PROCESANDO' and o.reclamoId = :reclamoId
+            """)
+    int marcarFallida(@Param("eventId") String eventId, @Param("reclamoId") String reclamoId,
+                      @Param("ahora") OffsetDateTime ahora, @Param("ultimoError") String ultimoError);
+
+    @Modifying(clearAutomatically = true)
+    @Query("""
+            update NotificacionPushOutbox o
+            set o.estado = 'FALLIDA', o.fallidoEn = :ahora,
+                o.reclamoHasta = null, o.reclamoId = null,
+                o.ultimoError = 'TTL expirado', o.tokensPendientesJson = null
+            where o.expiraEn <= :ahora
+              and (o.estado = 'PENDIENTE'
+                or (o.estado = 'PROCESANDO' and o.reclamoHasta <= :ahora))
+            """)
+    int expirarVencidas(@Param("ahora") OffsetDateTime ahora);
 }

@@ -12,7 +12,7 @@ public class InternalApiAuthentication {
     private final String secret;
 
     public InternalApiAuthentication(@Value("${internal.api.secret}") String secret) {
-        this.secret = secret;
+        this.secret = SecretValidation.requireStrongSecret("internal.api.secret", secret);
     }
 
     public void requireValidSecret(String suppliedSecret) {

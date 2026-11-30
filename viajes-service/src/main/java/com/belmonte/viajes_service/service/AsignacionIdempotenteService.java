@@ -9,6 +9,7 @@ import java.time.OffsetDateTime;
 import java.util.HexFormat;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.HttpStatus;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -19,12 +20,16 @@ public class AsignacionIdempotenteService {
     private final AsignacionOperacionTransacciones transacciones;
     private final OperacionTrasladoRepository operaciones;
     private final ValidacionRecursosClient recursos;
+    private final BarreraRecursoService barreras;
 
     public AsignacionIdempotenteService(AsignacionOperacionTransacciones transacciones,
-                                       OperacionTrasladoRepository operaciones, ValidacionRecursosClient recursos) {
+                                       OperacionTrasladoRepository operaciones,
+                                       ValidacionRecursosClient recursos,
+                                       BarreraRecursoService barreras) {
         this.transacciones = transacciones;
         this.operaciones = operaciones;
         this.recursos = recursos;
+        this.barreras = barreras;
     }
 
     @Transactional(propagation = Propagation.NEVER)
@@ -63,6 +68,19 @@ public class AsignacionIdempotenteService {
     public AsignacionOperacionTransacciones.Consulta consultar(String clave, Long actorId) {
         validarClave(clave);
         return transacciones.consultar(clave, actorId);
+    }
+
+    @Scheduled(
+            fixedDelayString = "${barreras.recurso.reconcile-delay-ms:60000}",
+            initialDelayString = "${barreras.recurso.reconcile-initial-delay-ms:60000}")
+    @Transactional(propagation = Propagation.NEVER)
+    public void reconciliarPendientesYBarreras() {
+        while (transacciones.reconciliarOperacionesPendientes() > 0) {
+            // procesa lotes hasta drenar pendientes expiradas
+        }
+        while (barreras.reconciliarBarrerasExpiradas() > 0) {
+            // procesa lotes hasta drenar barreras abiertas expiradas
+        }
     }
 
     private void validarClave(String clave) {

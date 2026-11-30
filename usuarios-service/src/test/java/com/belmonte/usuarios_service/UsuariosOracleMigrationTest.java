@@ -151,6 +151,8 @@ class UsuariosOracleMigrationTest {
                 "USUARIOS_DB_URL", url,
                 "USUARIOS_DB_USER", username,
                 "USUARIOS_DB_PASSWORD", password,
+                "JWT_SECRET", "oracle-test-jwt-secret-minimum-32-bytes-01",
+                "INTERNAL_API_SECRET", "oracle-test-internal-secret-minimum-32-bytes-01",
                 "server.port", "0")));
 
         try (ConfigurableApplicationContext context = new SpringApplicationBuilder(UsuariosServiceApplication.class)

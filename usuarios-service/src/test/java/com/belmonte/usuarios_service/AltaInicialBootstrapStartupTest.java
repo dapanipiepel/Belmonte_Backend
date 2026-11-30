@@ -16,7 +16,7 @@ import tools.jackson.databind.ObjectMapper;
 
 @SpringBootTest(properties = {
         "jwt.secret=test-jwt-secret-not-for-deployment",
-        "internal.api.secret=test-internal-secret",
+        "internal.api.secret=test-internal-api-secret-minimum-32-bytes",
         "spring.datasource.url=jdbc:h2:mem:bootstrapadmintest;DB_CLOSE_DELAY=-1",
         "belmonte.usuarios.alta-directa-habilitada=false",
         "belmonte.bootstrap.admin.habilitado=true",

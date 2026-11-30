@@ -32,7 +32,7 @@ import org.springframework.web.server.ResponseStatusException;
 
 @SpringBootTest(properties = {
         "jwt.secret=test-jwt-secret-not-for-deployment",
-        "internal.api.secret=test-internal-secret",
+        "internal.api.secret=test-internal-api-secret-minimum-32-bytes",
         "spring.datasource.url=jdbc:h2:mem:sesionconcurrencia;DB_CLOSE_DELAY=-1"
 })
 class SesionConcurrenciaTest {

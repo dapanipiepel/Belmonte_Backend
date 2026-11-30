@@ -30,7 +30,7 @@ import tools.jackson.databind.ObjectMapper;
 
 @SpringBootTest(properties = {
         "jwt.secret=test-jwt-secret-not-for-deployment",
-        "internal.api.secret=test-internal-secret",
+        "internal.api.secret=test-internal-api-secret-minimum-32-bytes",
         "spring.datasource.url=jdbc:h2:mem:empresas;DB_CLOSE_DELAY=-1"
 })
 @AutoConfigureMockMvc
@@ -543,22 +543,22 @@ class EmpresaHttpTest {
                 .andExpect(status().isForbidden());
         mvc.perform(post("/internal/pasajeros/validar").header("X-Belmonte-Internal-Secret", "incorrecta")
                 .contentType("application/json").content(body)).andExpect(status().isForbidden());
-        mvc.perform(post("/internal/pasajeros/validar").header("X-Belmonte-Internal-Secret", "test-internal-secret")
+        mvc.perform(post("/internal/pasajeros/validar").header("X-Belmonte-Internal-Secret", "test-internal-api-secret-minimum-32-bytes")
                 .contentType("application/json").content(body))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.ids[0]").value(pasajero))
                 .andExpect(jsonPath("$.length()").value(1));
         for (String invalid : List.of("{\"ids\":[]}", "{\"ids\":[0]}", "{\"ids\":[null]}",
                 "{\"ids\":[" + java.util.stream.IntStream.rangeClosed(1, 51)
                         .mapToObj(Integer::toString).collect(java.util.stream.Collectors.joining(",")) + "]}")) {
-            mvc.perform(post("/internal/pasajeros/validar").header("X-Belmonte-Internal-Secret", "test-internal-secret")
+            mvc.perform(post("/internal/pasajeros/validar").header("X-Belmonte-Internal-Secret", "test-internal-api-secret-minimum-32-bytes")
                     .contentType("application/json").content(invalid)).andExpect(status().isBadRequest());
         }
-        mvc.perform(post("/internal/pasajeros/validar").header("X-Belmonte-Internal-Secret", "test-internal-secret")
+        mvc.perform(post("/internal/pasajeros/validar").header("X-Belmonte-Internal-Secret", "test-internal-api-secret-minimum-32-bytes")
                 .contentType("application/json").content("{\"ids\":[" + pasajero + ",999999999]}"))
                 .andExpect(status().isNotFound());
         String cincuenta = java.util.stream.IntStream.rangeClosed(1, 50)
                 .mapToObj(Integer::toString).collect(java.util.stream.Collectors.joining(","));
-        mvc.perform(post("/internal/pasajeros/validar").header("X-Belmonte-Internal-Secret", "test-internal-secret")
+        mvc.perform(post("/internal/pasajeros/validar").header("X-Belmonte-Internal-Secret", "test-internal-api-secret-minimum-32-bytes")
                 .contentType("application/json").content("{\"ids\":[" + cincuenta + "]}"))
                 .andExpect(status().isNotFound());
     }

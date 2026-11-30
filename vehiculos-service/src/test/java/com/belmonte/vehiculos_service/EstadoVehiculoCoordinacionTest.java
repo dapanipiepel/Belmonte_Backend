@@ -69,7 +69,7 @@ class EstadoVehiculoCoordinacionTest {
     @DynamicPropertySource
     static void properties(DynamicPropertyRegistry registry) {
         registry.add("jwt.secret", () -> SECRET);
-        registry.add("internal.api.secret", () -> "test-internal-secret");
+        registry.add("internal.api.secret", () -> "test-internal-api-secret-minimum-32-bytes");
         registry.add("usuarios.service.uri", () -> "http://127.0.0.1:" + DEPENDENCIAS.getAddress().getPort());
         registry.add("viajes.service.uri", () -> "http://127.0.0.1:" + DEPENDENCIAS.getAddress().getPort());
         registry.add("spring.datasource.url", () -> "jdbc:h2:mem:vehiculoscoordinacion;DB_CLOSE_DELAY=-1");
@@ -390,7 +390,7 @@ class EstadoVehiculoCoordinacionTest {
                 boolean cerrar = path.endsWith("/cerrar");
                 String id = path.substring("/internal/barreras/".length()).replace("/cerrar", "");
                 String body = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
-                if (!"test-internal-secret".equals(exchange.getRequestHeaders().getFirst("X-Belmonte-Internal-Secret"))) {
+                if (!"test-internal-api-secret-minimum-32-bytes".equals(exchange.getRequestHeaders().getFirst("X-Belmonte-Internal-Secret"))) {
                     exchange.sendResponseHeaders(403, -1);
                 } else if (cerrar && fallarAntesDeCerrar) {
                     exchange.sendResponseHeaders(503, -1);

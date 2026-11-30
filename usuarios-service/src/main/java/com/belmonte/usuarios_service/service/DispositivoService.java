@@ -39,6 +39,27 @@ public class DispositivoService {
                 });
     }
 
+    @Transactional
+    public int desactivarPorTokens(List<String> tokens) {
+        if (tokens == null || tokens.isEmpty()) {
+            return 0;
+        }
+        LocalDateTime ahora = LocalDateTime.now(ZoneOffset.UTC);
+        int desactivados = 0;
+        for (String raw : tokens) {
+            if (raw == null || raw.isBlank()) {
+                continue;
+            }
+            var existente = dispositivos.findByToken(raw.trim());
+            if (existente.isPresent() && Integer.valueOf(1).equals(existente.get().getActivo())) {
+                existente.get().desactivar(ahora);
+                dispositivos.save(existente.get());
+                desactivados++;
+            }
+        }
+        return desactivados;
+    }
+
     @Transactional(readOnly = true)
     public List<String> tokensActivos(Long usuarioId) {
         return dispositivos.findActiveTokensByUsuarioId(usuarioId);

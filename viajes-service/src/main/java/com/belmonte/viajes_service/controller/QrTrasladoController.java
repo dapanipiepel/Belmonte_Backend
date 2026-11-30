@@ -4,6 +4,7 @@ import com.belmonte.viajes_service.dto.QrEmitidoResponse;
 import com.belmonte.viajes_service.dto.QrJwksResponse;
 import com.belmonte.viajes_service.dto.QrVerificacionResponse;
 import com.belmonte.viajes_service.dto.QrVerificarRequest;
+import com.belmonte.viajes_service.security.SecretValidation;
 import com.belmonte.viajes_service.service.QrTrasladoService;
 import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.Jwts;
@@ -49,9 +50,10 @@ public class QrTrasladoController {
             QrTrasladoService qrTrasladoService,
             @Value("${jwt.secret}") String secret) {
         this.qrTrasladoService = qrTrasladoService;
+        String validatedSecret = SecretValidation.requireStrongSecret("jwt.secret", secret);
         try {
             byte[] keyBytes = MessageDigest.getInstance("SHA-256")
-                    .digest(secret.getBytes(StandardCharsets.UTF_8));
+                    .digest(validatedSecret.getBytes(StandardCharsets.UTF_8));
             this.jwtKey = Keys.hmacShaKeyFor(keyBytes);
         } catch (Exception exception) {
             throw new IllegalStateException("No se pudo configurar JWT", exception);

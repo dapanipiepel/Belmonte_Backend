@@ -1,5 +1,6 @@
 package com.belmonte.viajes_service.service;
 
+import com.belmonte.viajes_service.security.SecretValidation;
 import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -8,6 +9,9 @@ import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 import tools.jackson.core.JacksonException;
@@ -16,6 +20,8 @@ import tools.jackson.databind.ObjectMapper;
 
 @Component
 public class DispositivosUsuariosClient {
+    private static final Logger log = LoggerFactory.getLogger(DispositivosUsuariosClient.class);
+
     private final String usuariosUri;
     private final String internalApiSecret;
     private final ObjectMapper json;
@@ -26,7 +32,7 @@ public class DispositivosUsuariosClient {
             @Value("${internal.api.secret}") String internalApiSecret,
             ObjectMapper json) {
         this.usuariosUri = usuariosUri;
-        this.internalApiSecret = internalApiSecret;
+        this.internalApiSecret = SecretValidation.requireStrongSecret("internal.api.secret", internalApiSecret);
         this.json = json;
     }
 
@@ -65,6 +71,32 @@ public class DispositivosUsuariosClient {
             return List.copyOf(tokens);
         } catch (JacksonException exception) {
             throw new IllegalStateException("Respuesta interna de dispositivos invalida", exception);
+        }
+    }
+
+    public void desactivarTokens(List<String> tokens) {
+        if (tokens == null || tokens.isEmpty()) {
+            return;
+        }
+        HttpRequest request = HttpRequest.newBuilder(URI.create(
+                        usuariosUri + "/internal/dispositivos/desactivar"))
+                .timeout(Duration.ofSeconds(3))
+                .header("X-Belmonte-Internal-Secret", internalApiSecret)
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(json.writeValueAsString(Map.of("tokens", tokens))))
+                .build();
+        try {
+            HttpResponse<Void> response = http.send(request, HttpResponse.BodyHandlers.discarding());
+            if (response.statusCode() != 204 && response.statusCode() != 200) {
+                log.warn("No se pudieron desactivar {} tokens FCM invalidos en usuarios-service: HTTP {}",
+                        tokens.size(), response.statusCode());
+            }
+        } catch (IOException exception) {
+            log.warn("Error de comunicacion al desactivar tokens FCM invalidos: {}",
+                    exception.getClass().getSimpleName());
+        } catch (InterruptedException exception) {
+            Thread.currentThread().interrupt();
+            log.warn("Se interrumpio la desactivacion de tokens FCM invalidos");
         }
     }
 }

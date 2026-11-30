@@ -70,11 +70,13 @@ public class OperacionTraslado {
     public String getOperacion() { return operacion; }
     public Long getTrasladoId() { return trasladoId; }
     public Integer getRespuestaCodigo() { return respuestaCodigo; }
+    public OffsetDateTime getCreadoEn() { return creadoEn; }
     public String getEstadoOperacion() { return estadoOperacion; }
     public String getSolicitudHash() { return solicitudHash; }
     public String getRespuestaJson() { return respuestaJson; }
     public OffsetDateTime getExpiraEn() { return expiraEn; }
     public String getSesionOriginal() { return sesionOriginal; }
+    public OffsetDateTime getJwtOriginalExpiraEn() { return jwtOriginalExpiraEn; }
 
     public void completarCreacion(Long trasladoId, int codigo, String respuesta, OffsetDateTime expiraEn) {
         this.trasladoId = trasladoId;

@@ -18,7 +18,7 @@ import tools.jackson.databind.ObjectMapper;
 
 @SpringBootTest(properties = {
         "jwt.secret=test-jwt-secret-not-for-deployment",
-        "internal.api.secret=test-internal-secret",
+        "internal.api.secret=test-internal-api-secret-minimum-32-bytes",
         "spring.datasource.url=jdbc:h2:mem:dispositivos;DB_CLOSE_DELAY=-1"
 })
 @AutoConfigureMockMvc
@@ -52,29 +52,29 @@ class DispositivoHttpTest {
         Long usuarioB = usuarioId(tokenB);
         String internalPathA = "/internal/usuarios/" + usuarioA + "/dispositivos-activos";
         String internalPathB = "/internal/usuarios/" + usuarioB + "/dispositivos-activos";
-        mvc.perform(get(internalPathA).header("X-Belmonte-Internal-Secret", "test-internal-secret"))
+        mvc.perform(get(internalPathA).header("X-Belmonte-Internal-Secret", "test-internal-api-secret-minimum-32-bytes"))
                 .andExpect(status().isOk()).andExpect(jsonPath("$[0]").value(fcmToken));
 
         mvc.perform(post("/api/dispositivos").header("Authorization", "Bearer " + tokenB)
                         .contentType("application/json").content(body))
                 .andExpect(status().isOk());
-        mvc.perform(get(internalPathA).header("X-Belmonte-Internal-Secret", "test-internal-secret"))
+        mvc.perform(get(internalPathA).header("X-Belmonte-Internal-Secret", "test-internal-api-secret-minimum-32-bytes"))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(0));
-        mvc.perform(get(internalPathB).header("X-Belmonte-Internal-Secret", "test-internal-secret"))
+        mvc.perform(get(internalPathB).header("X-Belmonte-Internal-Secret", "test-internal-api-secret-minimum-32-bytes"))
                 .andExpect(status().isOk()).andExpect(jsonPath("$[0]").value(fcmToken));
 
         mvc.perform(delete("/api/dispositivos").header("Authorization", "Bearer " + tokenA)
                         .contentType("application/json").content(body))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.mensaje").value("Dispositivo desregistrado."));
-        mvc.perform(get(internalPathB).header("X-Belmonte-Internal-Secret", "test-internal-secret"))
+        mvc.perform(get(internalPathB).header("X-Belmonte-Internal-Secret", "test-internal-api-secret-minimum-32-bytes"))
                 .andExpect(status().isOk()).andExpect(jsonPath("$[0]").value(fcmToken));
 
         mvc.perform(delete("/api/dispositivos").header("Authorization", "Bearer " + tokenB)
                         .contentType("application/json").content(body))
                 .andExpect(status().isOk())
                 .andExpect(header().string("Cache-Control", org.hamcrest.Matchers.containsString("no-store")));
-        mvc.perform(get(internalPathB).header("X-Belmonte-Internal-Secret", "test-internal-secret"))
+        mvc.perform(get(internalPathB).header("X-Belmonte-Internal-Secret", "test-internal-api-secret-minimum-32-bytes"))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(0));
     }
 
@@ -85,6 +85,42 @@ class DispositivoHttpTest {
                         .contentType("application/json")
                         .content("{\"token\":\" \",\"plataforma\":\"ANDROID\"}"))
                 .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void internalEndpointDeactivatesInvalidFcmTokensOnlyWithValidInternalSecret() throws Exception {
+        String tokenA = crearSesion();
+        Long usuarioA = usuarioId(tokenA);
+        String fcmValido = "fcm-valido-" + java.util.UUID.randomUUID();
+        String fcmInvalido = "fcm-invalido-" + java.util.UUID.randomUUID();
+
+        mvc.perform(post("/api/dispositivos").header("Authorization", "Bearer " + tokenA)
+                        .contentType("application/json")
+                        .content("{\"token\":\"" + fcmValido + "\",\"plataforma\":\"ANDROID\"}"))
+                .andExpect(status().isOk());
+        mvc.perform(post("/api/dispositivos").header("Authorization", "Bearer " + tokenA)
+                        .contentType("application/json")
+                        .content("{\"token\":\"" + fcmInvalido + "\",\"plataforma\":\"ANDROID\"}"))
+                .andExpect(status().isOk());
+
+        String deactivateBody = "{\"tokens\":[\"" + fcmInvalido + "\"]}";
+        mvc.perform(post("/internal/dispositivos/desactivar")
+                        .contentType("application/json").content(deactivateBody))
+                .andExpect(status().isForbidden());
+        mvc.perform(post("/internal/dispositivos/desactivar")
+                        .header("X-Belmonte-Internal-Secret", "wrong-secret")
+                        .contentType("application/json").content(deactivateBody))
+                .andExpect(status().isForbidden());
+        mvc.perform(post("/internal/dispositivos/desactivar")
+                        .header("X-Belmonte-Internal-Secret", "test-internal-api-secret-minimum-32-bytes")
+                        .contentType("application/json").content(deactivateBody))
+                .andExpect(status().isNoContent());
+
+        mvc.perform(get("/internal/usuarios/" + usuarioA + "/dispositivos-activos")
+                        .header("X-Belmonte-Internal-Secret", "test-internal-api-secret-minimum-32-bytes"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0]").value(fcmValido));
     }
 
     private String crearSesion() throws Exception {

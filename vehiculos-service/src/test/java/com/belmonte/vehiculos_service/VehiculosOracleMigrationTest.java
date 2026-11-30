@@ -100,6 +100,8 @@ class VehiculosOracleMigrationTest {
                     "VEHICULOS_DB_URL", url,
                     "VEHICULOS_DB_USER", username,
                     "VEHICULOS_DB_PASSWORD", password,
+                    "JWT_SECRET", "oracle-test-jwt-secret-minimum-32-bytes-01",
+                    "INTERNAL_API_SECRET", "oracle-test-internal-secret-minimum-32-bytes-01",
                     "server.port", "0",
                     "viajes.service.uri", "http://127.0.0.1:" + viajes.getAddress().getPort())));
             try (ConfigurableApplicationContext context = new SpringApplicationBuilder(VehiculosServiceApplication.class)
