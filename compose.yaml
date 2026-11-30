@@ -5,10 +5,14 @@ services:
     image: gvenzl/oracle-xe:21.3.0-slim
     environment:
       ORACLE_PASSWORD: ${ORACLE_PASSWORD:?Configure ORACLE_PASSWORD en .env}
+      USUARIOS_DB_PASSWORD: ${USUARIOS_DB_PASSWORD:?Configure USUARIOS_DB_PASSWORD en .env}
+      VEHICULOS_DB_PASSWORD: ${VEHICULOS_DB_PASSWORD:?Configure VEHICULOS_DB_PASSWORD en .env}
+      VIAJES_DB_PASSWORD: ${VIAJES_DB_PASSWORD:?Configure VIAJES_DB_PASSWORD en .env}
     ports:
       - "127.0.0.1:${ORACLE_PORT:-1522}:1521"
     volumes:
       - oracle-data:/opt/oracle/oradata
+      - ./oracle/init:/container-entrypoint-initdb.d:ro
     healthcheck:
       test: ["CMD-SHELL", "healthcheck.sh && lsnrctl status | grep -qi 'Service \"xepdb1\"'"]
       interval: 10s
@@ -39,7 +43,7 @@ services:
       SMTP_FROM: ${SMTP_FROM:-no-reply@localhost}
       ACTIVACION_URL: ${ACTIVACION_URL:-http://localhost:3000/activar}
       RECUPERACION_URL: ${RECUPERACION_URL:-http://localhost:3000/recuperar}
-      ALTA_DIRECTA_USUARIOS_HABILITADA: ${ALTA_DIRECTA_USUARIOS_HABILITADA:-true}
+      ALTA_DIRECTA_USUARIOS_HABILITADA: ${ALTA_DIRECTA_USUARIOS_HABILITADA:-false}
       BOOTSTRAP_ADMIN_HABILITADO: ${BOOTSTRAP_ADMIN_HABILITADO:-false}
       BOOTSTRAP_ADMIN_EMAIL: ${BOOTSTRAP_ADMIN_EMAIL:-}
       BOOTSTRAP_ADMIN_PASSWORD: ${BOOTSTRAP_ADMIN_PASSWORD:-}
@@ -51,6 +55,12 @@ services:
       SWAGGER_ENABLED: ${SWAGGER_ENABLED:-false}
     ports:
       - "127.0.0.1:8081:8081"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8081/actuator/health/readiness || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 60s
     depends_on:
       oracle:
         condition: service_healthy
@@ -72,6 +82,12 @@ services:
       SWAGGER_ENABLED: ${SWAGGER_ENABLED:-false}
     ports:
       - "127.0.0.1:8082:8082"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8082/actuator/health/readiness || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 60s
     depends_on:
       oracle:
         condition: service_healthy
@@ -103,6 +119,12 @@ services:
       - ./secrets:/app/secrets:ro
     ports:
       - "127.0.0.1:8083:8083"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8083/actuator/health/readiness || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 60s
     depends_on:
       oracle:
         condition: service_healthy
@@ -110,6 +132,7 @@ services:
   gateway:
     build:
       context: ./gateway
+    restart: on-failure
     environment:
       USUARIOS_SERVICE_URI: http://usuarios-service:8081
       VEHICULOS_SERVICE_URI: http://vehiculos-service:8082
@@ -117,10 +140,19 @@ services:
       SWAGGER_ENABLED: ${SWAGGER_ENABLED:-false}
     ports:
       - "127.0.0.1:${GATEWAY_PORT:-8080}:8080"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8080/actuator/health/readiness || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 45s
     depends_on:
-      - usuarios-service
-      - vehiculos-service
-      - viajes-service
+      usuarios-service:
+        condition: service_healthy
+      vehiculos-service:
+        condition: service_healthy
+      viajes-service:
+        condition: service_healthy
 
 volumes:
   oracle-data:

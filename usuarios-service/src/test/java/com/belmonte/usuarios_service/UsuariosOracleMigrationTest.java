@@ -163,6 +163,7 @@ class UsuariosOracleMigrationTest {
             Flyway flyway = Flyway.configure().dataSource(url, username, password).load();
             assertEquals(0, flyway.migrate().migrationsExecuted);
             assertTrue(flyway.validateWithResult().validationSuccessful);
+            assertEquals("17", flyway.info().current().getVersion().getVersion());
             var comunas = context.getBean(ComunaService.class).listar();
             assertEquals(1, comunas.size());
             assertEquals("Comuna migracion", comunas.get(0).nombreComuna());
@@ -279,11 +280,16 @@ class UsuariosOracleMigrationTest {
         assertEquals(1, jdbc.queryForObject(
                 "SELECT COUNT(*) FROM sesiones_usuario WHERE sesion_id = ? AND activa = 0 AND fecha_revocacion IS NOT NULL",
                 Integer.class, sesion1));
-        assertEquals(401, http.send(renovarReq, HttpResponse.BodyHandlers.discarding()).statusCode());
+        // Replay inmediato dentro de la ventana de 45s devuelve 200 con la misma sesion renovada (V17 + HIGH-2)
+        var replayDentroVentana = http.send(renovarReq, HttpResponse.BodyHandlers.ofString());
+        assertEquals(200, replayDentroVentana.statusCode());
+        assertEquals(sesionRenovada,
+                jwtService.parseToken(mapper.readTree(replayDentroVentana.body()).get("accessToken").asString())
+                        .get("sessionId", String.class));
 
-        // Concurrencia de renovacion con el mismo token en Oracle
+        // Concurrencia de renovacion con el mismo token en Oracle dentro de la ventana (idempotente -> 200, 200)
         CountDownLatch inicio = new CountDownLatch(1);
-        var tokenFinal = new AtomicReference<String>();
+        var tokensConcurrentes = new java.util.concurrent.CopyOnWriteArrayList<String>();
         try (var executor = Executors.newFixedThreadPool(2)) {
             var tarea = (java.util.concurrent.Callable<Integer>) () -> {
                 inicio.await();
@@ -292,20 +298,38 @@ class UsuariosOracleMigrationTest {
                         .POST(HttpRequest.BodyPublishers.noBody()).build();
                 var resp = http.send(req, HttpResponse.BodyHandlers.ofString());
                 if (resp.statusCode() == 200) {
-                    tokenFinal.set(mapper.readTree(resp.body()).get("accessToken").asString());
+                    tokensConcurrentes.add(mapper.readTree(resp.body()).get("accessToken").asString());
                 }
                 return resp.statusCode();
             };
             var f1 = executor.submit(tarea);
             var f2 = executor.submit(tarea);
             inicio.countDown();
-            assertEquals(List.of(200, 401), java.util.stream.Stream.of(
+            assertEquals(List.of(200, 200), java.util.stream.Stream.of(
                     f1.get(20, TimeUnit.SECONDS), f2.get(20, TimeUnit.SECONDS)).sorted().toList());
         }
-        String tokenActivo = Objects.requireNonNull(tokenFinal.get());
+        assertEquals(2, tokensConcurrentes.size());
+        String sesionDescendiente = jwtService.parseToken(tokensConcurrentes.get(0)).get("sessionId", String.class);
+        assertEquals(sesionDescendiente,
+                jwtService.parseToken(tokensConcurrentes.get(1)).get("sessionId", String.class));
         assertEquals(1, jdbc.queryForObject(
                 "SELECT COUNT(*) FROM sesiones_usuario WHERE sesion_id = ? AND activa = 0 AND fecha_revocacion IS NOT NULL",
                 Integer.class, sesionRenovada));
+
+        // Replay fuera de la ventana de 45s devuelve 401 y revoca la sesion descendiente activa
+        jdbc.update("UPDATE sesiones_usuario SET fecha_revocacion = SYSTIMESTAMP - INTERVAL '46' SECOND WHERE sesion_id = ?",
+                sesionRenovada);
+        var replayFueraVentana = http.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/api/auth/renovar"))
+                .header("Authorization", "Bearer " + tokenRenovado)
+                .POST(HttpRequest.BodyPublishers.noBody()).build(), HttpResponse.BodyHandlers.discarding());
+        assertEquals(401, replayFueraVentana.statusCode());
+        assertEquals(1, jdbc.queryForObject(
+                "SELECT COUNT(*) FROM sesiones_usuario WHERE sesion_id = ? AND activa = 0 AND fecha_revocacion IS NOT NULL",
+                Integer.class, sesionDescendiente));
+
+        var login3 = http.send(loginReq, HttpResponse.BodyHandlers.ofString());
+        assertEquals(200, login3.statusCode());
+        String tokenActivo = mapper.readTree(login3.body()).get("accessToken").asString();
 
         // 3. Listado de sesiones y revocacion de otras sesiones
         var listarResp = http.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/api/auth/sesiones"))
@@ -378,7 +402,7 @@ class UsuariosOracleMigrationTest {
                 "SELECT COUNT(*) FROM sesiones_usuario WHERE usuario_id = ? AND activa = 0 AND fecha_revocacion IS NOT NULL",
                 Integer.class, id) >= 1);
         String hash = jdbc.queryForObject("SELECT password FROM usuarios WHERE id_usuario = ?", String.class, id);
-        assertTrue(new BCryptPasswordEncoder().matches("nuevo", hash));
+        assertTrue(new BCryptPasswordEncoder().matches("ClaveNueva1", hash));
     }
 
     private void verificarInvitacionesYRecuperaciones(ConfigurableApplicationContext context) throws Exception {

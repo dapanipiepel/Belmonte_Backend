@@ -136,7 +136,7 @@ class ViajesOracleMigrationTest {
                 Flyway flyway = Flyway.configure().dataSource(url, username, password).load();
                 assertEquals(0, flyway.migrate().migrationsExecuted);
                 assertTrue(flyway.validateWithResult().validationSuccessful);
-                assertEquals("12", flyway.info().current().getVersion().getVersion());
+                assertEquals("13", flyway.info().current().getVersion().getVersion());
                 verifyConstraints(url, username, password);
                 verifyRepositories(context, url, username, password);
                 verifyConcurrentCreation(context);
@@ -190,6 +190,14 @@ class ViajesOracleMigrationTest {
                 "SELECT jwt_original_expira_en FROM operaciones_traslados WHERE clave = ?", OffsetDateTime.class, clave));
         assertEquals(resultado, editions.editar(clave, 7L, "activa", id, editRequest, expira));
         assertEquals("COMPLETADA", editions.consultar(clave, 7L).estado());
+
+        jdbc.update("UPDATE operaciones_traslados SET expira_en = SYSTIMESTAMP - INTERVAL '1' DAY WHERE clave = ?", clave);
+        var expirado = editions.editar(clave, 7L, "activa", id, editRequest, expira);
+        assertEquals(409, expirado.codigo());
+        assertEquals("EXPIRADA", jdbc.queryForObject(
+                "SELECT estado_operacion FROM operaciones_traslados WHERE clave = ?", String.class, clave));
+        assertNull(jdbc.queryForObject(
+                "SELECT respuesta_json FROM operaciones_traslados WHERE clave = ?", String.class, clave));
     }
 
     private void verifyIdempotentTripChanges(ConfigurableApplicationContext context) throws Exception {
@@ -560,9 +568,9 @@ class ViajesOracleMigrationTest {
                     + "SELECT t.id_traslado, e.id_estado, 1, TO_TIMESTAMP_TZ('2026-11-20 10:00 -03:00', "
                     + "'YYYY-MM-DD HH24:MI TZH:TZM') FROM traslados t CROSS JOIN estados_traslado e "
                     + "WHERE e.codigo_estado = 'PENDIENTE'");
-            statement.executeUpdate("INSERT INTO historial_estados (traslado_id, estado_id, usuario_id, fecha_cambio) "
+            statement.executeUpdate("INSERT INTO historial_estados (traslado_id, estado_id, usuario_id, fecha_cambio, motivo) "
                     + "SELECT t.id_traslado, e.id_estado, 1, TO_TIMESTAMP_TZ('2026-11-20 10:00 -03:00', "
-                    + "'YYYY-MM-DD HH24:MI TZH:TZM') FROM traslados t CROSS JOIN estados_traslado e "
+                    + "'YYYY-MM-DD HH24:MI TZH:TZM'), '" + "ñ".repeat(650) + "' FROM traslados t CROSS JOIN estados_traslado e "
                     + "WHERE e.codigo_estado = 'ASIGNADO'");
             try (ResultSet result = statement.executeQuery("SELECT estado_actual FROM v_traslados_estado_actual")) {
                 assertTrue(result.next());

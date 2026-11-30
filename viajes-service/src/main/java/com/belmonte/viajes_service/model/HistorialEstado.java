@@ -37,7 +37,7 @@ public class HistorialEstado {
     @Column(name = "fecha_cambio", nullable = false)
     private OffsetDateTime fechaCambio;
 
-    @Column(length = 500)
+    @Column(length = 700)
     private String motivo;
 
     protected HistorialEstado() {}

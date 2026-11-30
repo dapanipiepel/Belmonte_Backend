@@ -127,6 +127,34 @@ class AuthRateLimitAndForwardingTest {
         assertEquals(null, out.getFirst("Forwarded"));
     }
 
+    @Test
+    void exposesActuatorHealthWithSecurityHeadersAndJsonErrors() throws Exception {
+        HttpClient client = HttpClient.newHttpClient();
+
+        for (String path : new String[]{"/actuator/health", "/actuator/health/liveness", "/actuator/health/readiness"}) {
+            HttpResponse<String> resp = client.send(
+                    HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path)).GET().build(),
+                    HttpResponse.BodyHandlers.ofString());
+            assertEquals(200, resp.statusCode());
+            assertTrue(resp.body().contains("\"status\":\"UP\""));
+            assertTrue(!resp.body().contains("components"));
+            assertEquals("nosniff", resp.headers().firstValue("X-Content-Type-Options").orElse(""));
+            assertEquals("DENY", resp.headers().firstValue("X-Frame-Options").orElse(""));
+            assertEquals("no-referrer", resp.headers().firstValue("Referrer-Policy").orElse(""));
+            assertEquals("default-src 'none'; frame-ancestors 'none'",
+                    resp.headers().firstValue("Content-Security-Policy").orElse(""));
+        }
+
+        HttpResponse<String> notFound = client.send(
+                HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/api/desconocido")).GET().build(),
+                HttpResponse.BodyHandlers.ofString());
+        assertEquals(404, notFound.statusCode());
+        assertEquals("no-store", notFound.headers().firstValue("Cache-Control").orElse(""));
+        assertEquals("nosniff", notFound.headers().firstValue("X-Content-Type-Options").orElse(""));
+        assertEquals("DENY", notFound.headers().firstValue("X-Frame-Options").orElse(""));
+        assertTrue(notFound.body().contains("\"error\":\"Recurso no encontrado\""));
+    }
+
     private static HttpServer startUpstream() {
         try {
             HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);

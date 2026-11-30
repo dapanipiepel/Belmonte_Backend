@@ -153,9 +153,7 @@ public class EdicionOperacionTransacciones {
             if (operacion.getExpiraEn() == null
                     || !operacion.getExpiraEn().isAfter(ahora())) {
                 operacion.expirar();
-                throw new ResponseStatusException(
-                        HttpStatus.CONFLICT,
-                        "Clave de idempotencia expirada");
+                return error(HttpStatus.CONFLICT.value(), "Clave de idempotencia expirada");
             }
             return new Resultado(
                     operacion.getRespuestaCodigo(),

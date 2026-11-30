@@ -243,6 +243,7 @@ public class TrasladoService {
                     request.fechaHoraViaje());
         }
 
+        MotivoValidacion.validar(request.motivo());
         Ubicacion origen = ubicacionRepository.save(crearUbicacion(request.origen()));
         Ubicacion destino = ubicacionRepository.save(crearUbicacion(request.destino()));
         traslado.cambiarRuta(origen, destino,
@@ -419,6 +420,7 @@ public class TrasladoService {
 
     private void registrarEstado(Traslado traslado, String codigo,
                                  Long actorId, String motivo) {
+        MotivoValidacion.validarPersistido(motivo);
         EstadoTraslado estado = estadoRepository.findByCodigo(codigo)
                 .orElseThrow(() -> new ResponseStatusException(
                         HttpStatus.INTERNAL_SERVER_ERROR,
@@ -430,12 +432,15 @@ public class TrasladoService {
     private String construirMotivoReasignacion(
             Long conductorAnterior, Long vehiculoAnterior,
             Long conductorNuevo, Long vehiculoNuevo, String motivo) {
+        MotivoValidacion.validar(motivo);
         String detalle = motivo == null || motivo.isBlank()
                 ? "Reasignacion"
                 : "Reasignacion: " + motivo.trim();
-        return detalle
+        String construido = detalle
                 + "; conductor=" + conductorAnterior + "->" + conductorNuevo
                 + "; vehiculo=" + vehiculoAnterior + "->" + vehiculoNuevo;
+        MotivoValidacion.validarPersistido(construido);
+        return construido;
     }
 
     private boolean transicionPermitida(String actual, String nuevo) {

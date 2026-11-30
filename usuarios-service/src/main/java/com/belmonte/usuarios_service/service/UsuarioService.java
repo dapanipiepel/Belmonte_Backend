@@ -66,7 +66,7 @@ public class UsuarioService {
             EntityManager entityManager,
             RelojBaseDatos reloj,
             PasswordEncoder passwordEncoder,
-            @Value("${belmonte.usuarios.alta-directa-habilitada:true}") boolean altaDirectaHabilitada,
+            @Value("${belmonte.usuarios.alta-directa-habilitada:false}") boolean altaDirectaHabilitada,
             @Value("${auth.renovacion.ventana-reintento-segundos:45}") long ventanaReintentoRenovacionSegundos) {
         if (ventanaReintentoRenovacionSegundos < 1 || ventanaReintentoRenovacionSegundos > 60) {
             throw new IllegalStateException(

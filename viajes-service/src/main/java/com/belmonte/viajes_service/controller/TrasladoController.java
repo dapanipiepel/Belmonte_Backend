@@ -297,7 +297,9 @@ public class TrasladoController {
 
     @ExceptionHandler({MethodArgumentNotValidException.class, HttpMessageNotReadableException.class})
     public ResponseEntity<Map<String, String>> solicitudInvalida() {
-        return ResponseEntity.badRequest().body(Map.of("error", "Solicitud de traslado invalida"));
+        return ResponseEntity.badRequest()
+                .cacheControl(CacheControl.noStore())
+                .body(Map.of("error", "Solicitud de traslado invalida"));
     }
 
     private Long usuarioId(String authorization) {
