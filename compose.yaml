@@ -98,6 +98,9 @@ services:
       QR_SIGNING_AUDIENCE: ${QR_SIGNING_AUDIENCE:-belmonte-qr-verifier}
       QR_SIGNING_TTL_SECONDS: ${QR_SIGNING_TTL_SECONDS:-900}
       QR_SIGNING_REQUIRE_CONFIGURED_KEY: ${QR_SIGNING_REQUIRE_CONFIGURED_KEY:-false}
+      FIREBASE_CREDENTIALS_PATH: ${FIREBASE_CREDENTIALS_PATH:-}
+    volumes:
+      - ./secrets:/app/secrets:ro
     ports:
       - "127.0.0.1:8083:8083"
     depends_on:

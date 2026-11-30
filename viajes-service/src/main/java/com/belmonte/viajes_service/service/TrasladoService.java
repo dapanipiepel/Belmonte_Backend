@@ -17,6 +17,8 @@ import com.belmonte.viajes_service.repository.HistorialEstadoRepository;
 import com.belmonte.viajes_service.repository.TrasladoRepository;
 import com.belmonte.viajes_service.repository.UbicacionRepository;
 import org.springframework.http.HttpStatus;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
@@ -37,17 +39,29 @@ public class TrasladoService {
     private final EstadoTrasladoRepository estadoRepository;
     private final HistorialEstadoRepository historialRepository;
     private final BarreraRecursoRepository barreras;
+    private final ApplicationEventPublisher events;
+
+    @Autowired
+    public TrasladoService(TrasladoRepository trasladoRepository,
+                           UbicacionRepository ubicacionRepository,
+                           EstadoTrasladoRepository estadoRepository,
+                           HistorialEstadoRepository historialRepository,
+                           BarreraRecursoRepository barreras,
+                           ApplicationEventPublisher events) {
+        this.trasladoRepository = trasladoRepository;
+        this.ubicacionRepository = ubicacionRepository;
+        this.estadoRepository = estadoRepository;
+        this.historialRepository = historialRepository;
+        this.barreras = barreras;
+        this.events = events;
+    }
 
     public TrasladoService(TrasladoRepository trasladoRepository,
                            UbicacionRepository ubicacionRepository,
                            EstadoTrasladoRepository estadoRepository,
                            HistorialEstadoRepository historialRepository,
                            BarreraRecursoRepository barreras) {
-        this.trasladoRepository = trasladoRepository;
-        this.ubicacionRepository = ubicacionRepository;
-        this.estadoRepository = estadoRepository;
-        this.historialRepository = historialRepository;
-        this.barreras = barreras;
+        this(trasladoRepository, ubicacionRepository, estadoRepository, historialRepository, barreras, event -> {});
     }
 
     @Transactional
@@ -186,6 +200,11 @@ public class TrasladoService {
         registrarEstado(
                 traslado, "EN_CURSO".equals(estado) ? "EN_CURSO" : "ASIGNADO", actorId,
                 "PENDIENTE".equals(estado) ? null : motivo);
+        publicarNotificacion(List.of(request.conductorId()), traslado,
+                "EN_CURSO".equals(estado) ? "EN_CURSO" : "ASIGNADO",
+                "Nuevo traslado asignado",
+                "Origen: " + traslado.getOrigen().getDireccion()
+                        + "; destino: " + traslado.getDestino().getDireccion());
         return traslado;
     }
 
@@ -262,6 +281,10 @@ public class TrasladoService {
         registrarEstado(
                 traslado, nuevo, actorId,
                 request.motivo());
+        if ("EN_CURSO".equals(nuevo) || "FINALIZADO".equals(nuevo)) {
+            publicarNotificacion(List.of(traslado.getSolicitanteId()), traslado, nuevo,
+                    "Actualización de traslado", "El traslado ahora está " + nuevo + ".");
+        }
         return traslado;
     }
 
@@ -285,7 +308,24 @@ public class TrasladoService {
         }
         registrarEstado(
                 traslado, "CANCELADO", actorId, request.motivo());
+        List<Long> destinatarios = new java.util.ArrayList<>(2);
+        if (!traslado.getSolicitanteId().equals(actorId)) {
+            destinatarios.add(traslado.getSolicitanteId());
+        }
+        if (traslado.getConductorId() != null && !traslado.getConductorId().equals(actorId)) {
+            destinatarios.add(traslado.getConductorId());
+        }
+        if (!destinatarios.isEmpty()) {
+            publicarNotificacion(destinatarios, traslado, "CANCELADO",
+                    "Traslado cancelado", "El traslado #" + traslado.getId() + " fue cancelado.");
+        }
         return traslado;
+    }
+
+    private void publicarNotificacion(
+            List<Long> usuarioIds, Traslado traslado, String estado, String titulo, String cuerpo) {
+        events.publishEvent(new NotificacionPushEvento(
+                usuarioIds, traslado.getId(), estado, titulo, cuerpo));
     }
 
     private String normalizarNumeroVuelo(String numeroVuelo) {

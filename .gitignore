@@ -4,3 +4,5 @@
 docs_locales/
 target/
 target/
+secrets/
+*firebase-adminsdk*.json

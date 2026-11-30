@@ -92,6 +92,7 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.POST, "/api/auth/sesiones/revocar-otras").authenticated()
                         .requestMatchers(HttpMethod.DELETE, "/api/auth/sesiones/**").authenticated()
                         .requestMatchers(HttpMethod.GET, "/api/auth/sessions/**").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/internal/usuarios/*/dispositivos-activos").permitAll()
                         .requestMatchers(HttpMethod.GET, "/internal/conductores/**").permitAll()
                         .requestMatchers(HttpMethod.GET, "/internal/comunas/*").permitAll()
                         .requestMatchers(HttpMethod.POST, "/internal/pasajeros/validar").permitAll()

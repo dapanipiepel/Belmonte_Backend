@@ -52,7 +52,8 @@ class GatewayRoutingTest {
     void routesKnownPathsAndPreservesUpstreamErrors() throws Exception {
         for (String path : List.of("/api/auth/login", "/api/auth/logout", "/api/usuarios", "/api/usuarios/1",
                 "/api/personas", "/api/roles", "/api/paises", "/api/tipos-documento",
-                "/api/comunas", "/api/empresas", "/api/pasajeros", "/api/conductores")) {
+                "/api/comunas", "/api/empresas", "/api/pasajeros", "/api/conductores",
+                "/api/dispositivos", "/api/dispositivos/token")) {
             assertResponse(path, 200, "usuarios:" + path);
         }
         assertResponse("/api/vehiculos", 200, "vehiculos:/api/vehiculos");
@@ -65,6 +66,7 @@ class GatewayRoutingTest {
         assertEquals(404, send("/api/auth/sessions/activa/validate").statusCode());
         assertEquals(404, send("/internal/conductores/1").statusCode());
         assertEquals(404, send("/internal/comunas/1").statusCode());
+        assertEquals(404, send("/internal/usuarios/1/dispositivos-activos").statusCode());
         HttpRequest pasajerosInterno = HttpRequest.newBuilder(
                 URI.create("http://127.0.0.1:" + port + "/internal/pasajeros/validar"))
                 .POST(HttpRequest.BodyPublishers.ofString("{\"ids\":[1]}")).build();
@@ -83,6 +85,22 @@ class GatewayRoutingTest {
         assertEquals(404, HttpClient.newHttpClient()
                 .send(internalClose, HttpResponse.BodyHandlers.discarding()).statusCode());
         assertEquals(404, send("/api/viajes").statusCode());
+    }
+
+    @Test
+    void routesDeviceRegistrationAndDeregistrationBodies() throws Exception {
+        String path = "/api/dispositivos";
+        String body = "{\"token\":\"fcm-token\",\"plataforma\":\"ANDROID\"}";
+        for (String method : List.of("POST", "DELETE")) {
+            HttpRequest request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path))
+                    .header("Content-Type", "application/json")
+                    .method(method, HttpRequest.BodyPublishers.ofString(body))
+                    .build();
+            HttpResponse<String> response = HttpClient.newHttpClient()
+                    .send(request, HttpResponse.BodyHandlers.ofString());
+            assertEquals(200, response.statusCode());
+            assertEquals("usuarios:" + method + ":" + path + ":application/json:" + body, response.body());
+        }
     }
 
     @Test
@@ -199,7 +217,7 @@ class GatewayRoutingTest {
             server.createContext("/", exchange -> {
                 String path = exchange.getRequestURI().getPath();
                 String result = name + ":" + path;
-                if ("POST".equals(exchange.getRequestMethod())) {
+                if ("POST".equals(exchange.getRequestMethod()) || "DELETE".equals(exchange.getRequestMethod())) {
                     result = name + ":" + exchange.getRequestMethod() + ":" + exchange.getRequestURI()
                             + ":" + exchange.getRequestHeaders().getFirst("Content-Type") + ":"
                             + new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
