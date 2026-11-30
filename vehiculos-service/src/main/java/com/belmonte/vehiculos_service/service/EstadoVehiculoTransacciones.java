@@ -118,7 +118,20 @@ public class EstadoVehiculoTransacciones {
                 : operaciones.findByEstadoAndClaveGreaterThanOrderByClave("APLICADA", despuesDe, PageRequest.of(0, 100));
         return pagina.stream()
                 .map(op -> new Recuperacion(op.getClave(), op.getActorId(), op.getVehiculoId(),
-                        op.getSolicitudHash(), op.getBarreraId(), op.getProposito()))
+                        op.getSolicitudHash(), op.getBarreraId(), op.getProposito(), false))
+                .toList();
+    }
+
+    @Transactional(readOnly = true)
+    public List<Recuperacion> pendientes(String despuesDe) {
+        var pagina = despuesDe == null
+                ? operaciones.findByEstadoOrderByClave("PENDIENTE", PageRequest.of(0, 100))
+                : operaciones.findByEstadoAndClaveGreaterThanOrderByClave(
+                        "PENDIENTE", despuesDe, PageRequest.of(0, 100));
+        return pagina.stream()
+                .map(op -> new Recuperacion(op.getClave(), op.getActorId(), op.getVehiculoId(),
+                        op.getSolicitudHash(), op.getBarreraId(), op.getProposito(),
+                        Integer.valueOf(1).equals(op.getSolicitudActivo())))
                 .toList();
     }
 
@@ -164,5 +177,5 @@ public class EstadoVehiculoTransacciones {
     public record Operacion(String estado, String barreraId, String proposito, Resultado resultado) {}
     public record Consulta(String estado, Integer codigo, JsonNode resultado) {}
     public record Recuperacion(String clave, Long actorId, Long vehiculoId, String hash,
-                               String barreraId, String proposito) {}
+                               String barreraId, String proposito, boolean activo) {}
 }

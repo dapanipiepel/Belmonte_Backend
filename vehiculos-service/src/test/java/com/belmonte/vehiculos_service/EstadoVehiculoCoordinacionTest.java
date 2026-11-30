@@ -202,6 +202,31 @@ class EstadoVehiculoCoordinacionTest {
     }
 
     @Test
+    void recoveryCompletesPendingOperationAfterBarrierResponseWasLost() throws Exception {
+        String admin = token(7L, "ADMINISTRADOR");
+        respuestaInvalida = true;
+        mvc.perform(change(admin, "estado-recuperar-pendiente", false))
+                .andExpect(status().isServiceUnavailable());
+        String barrera = jdbc.queryForObject(
+                "SELECT barrera_id FROM operaciones_estado_vehiculo WHERE clave = ?",
+                String.class, "estado-recuperar-pendiente");
+        assertEquals("PENDIENTE", jdbc.queryForObject(
+                "SELECT estado FROM operaciones_estado_vehiculo WHERE clave = ?",
+                String.class, "estado-recuperar-pendiente"));
+        assertEquals("ABIERTA", BARRERAS.get(barrera));
+
+        respuestaInvalida = false;
+        estados.recuperarPendientes();
+
+        assertEquals("COMPLETADA", jdbc.queryForObject(
+                "SELECT estado FROM operaciones_estado_vehiculo WHERE clave = ?",
+                String.class, "estado-recuperar-pendiente"));
+        assertEquals("CERRADA", BARRERAS.get(barrera));
+        assertEquals(Boolean.FALSE, jdbc.queryForObject(
+                "SELECT activo FROM vehiculos WHERE id_vehiculo = ?", Boolean.class, vehiculo));
+    }
+
+    @Test
     void tokenWithoutExpirationDoesNotInventADeadline() throws Exception {
         var key = Keys.hmacShaKeyFor(MessageDigest.getInstance("SHA-256").digest(SECRET.getBytes(StandardCharsets.UTF_8)));
         String token = "Bearer " + Jwts.builder().subject("test@example.invalid").claim("usuarioId", 7L)
@@ -377,12 +402,8 @@ class EstadoVehiculoCoordinacionTest {
                     } else {
                         exchange.sendResponseHeaders(204, -1);
                     }
-                } else if (respuestaInvalida) {
-                    byte[] data = "{}".getBytes(StandardCharsets.UTF_8);
-                    exchange.sendResponseHeaders(409, data.length);
-                    exchange.getResponseBody().write(data);
                 } else {
-                    if (preparacionIniciada != null) {
+                    if (preparacionIniciada != null && !respuestaInvalida) {
                         preparacionIniciada.countDown();
                         try {
                             if (!continuarPreparacion.await(5, TimeUnit.SECONDS)) throw new IOException("Timeout de prueba");
@@ -394,8 +415,10 @@ class EstadoVehiculoCoordinacionTest {
                     PROPOSITOS.put(id, body.contains("CAMBIO_COMPATIBLE") ? "CAMBIO_COMPATIBLE" : "BAJA");
                     String result = BARRERAS.computeIfAbsent(id,
                             ignored -> rechazar && body.contains("BAJA") ? "RECHAZADA" : "ABIERTA");
-                    byte[] data = ("{\"estado\":\"" + result + "\"}").getBytes(StandardCharsets.UTF_8);
-                    exchange.sendResponseHeaders("RECHAZADA".equals(result) ? 409 : 200, data.length);
+                    byte[] data = (respuestaInvalida ? "{}" : "{\"estado\":\"" + result + "\"}")
+                            .getBytes(StandardCharsets.UTF_8);
+                    exchange.sendResponseHeaders(respuestaInvalida ? 200 : "RECHAZADA".equals(result) ? 409 : 200,
+                            data.length);
                     exchange.getResponseBody().write(data);
                 }
                 exchange.close();

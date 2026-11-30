@@ -19,6 +19,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 import java.io.IOException;
+import org.springframework.http.HttpMethod;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
@@ -58,7 +59,15 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                         .filter(item -> item.vigenteEn(ahora))
                         .orElse(null);
 
-                if (session != null) {
+                Long sessionUserId = session == null ? null : session.getUsuarioId();
+                if (sessionUserId == null && esReintentoRenovacion(request)) {
+                    sessionUserId = sesionRepository.findSesionRenovadaActiva(sessionId,
+                                    reloj.ahora())
+                            .map(SesionUsuarioRepository.SesionRenovada::getUsuarioId)
+                            .orElse(null);
+                }
+
+                if (sessionUserId != null) {
                     @SuppressWarnings("unchecked")
                     List<String> roles = claims.get("roles", List.class);
                     if (roles == null) throw new JwtException("Roles ausentes");
@@ -75,12 +84,13 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                     Long id = null;
                     if (usuarioId instanceof Integer value) id = value.longValue();
                     else if (usuarioId instanceof Long value) id = value;
-                    if (id != null && id > 0 && id.equals(session.getUsuarioId())) {
+                    if (id != null && id > 0 && id.equals(sessionUserId)) {
                         var vencimiento = claims.getExpiration() == null ? null
                                 : claims.getExpiration().toInstant().atOffset(ZoneOffset.UTC);
                         authentication.setDetails(new IdentidadSesion(id, sessionId, vencimiento));
                         SecurityContextHolder.getContext().setAuthentication(authentication);
                     }
+
                 }
             } catch (DataAccessException exception) {
                 SecurityContextHolder.clearContext();
@@ -98,5 +108,12 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         }
 
         filterChain.doFilter(request, response);
+    }
+
+    private boolean esReintentoRenovacion(HttpServletRequest request) {
+        String ruta = "/api/auth/renovar";
+        String uriEsperada = request.getContextPath() + ruta;
+        return HttpMethod.POST.matches(request.getMethod())
+                && (ruta.equals(request.getServletPath()) || uriEsperada.equals(request.getRequestURI()));
     }
 }

@@ -9,12 +9,10 @@ import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Optional;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.event.TransactionPhase;
-import org.springframework.transaction.event.TransactionalEventListener;
 
 @Service
 public class NotificacionPushService {
@@ -23,30 +21,59 @@ public class NotificacionPushService {
 
     private final Optional<FirebaseMessaging> firebaseMessaging;
     private final DispositivosUsuariosClient dispositivos;
+    private final NotificacionPushOutboxTransactions outbox;
 
     public NotificacionPushService(
             Optional<FirebaseMessaging> firebaseMessaging,
-            DispositivosUsuariosClient dispositivos) {
+            DispositivosUsuariosClient dispositivos,
+            NotificacionPushOutboxTransactions outbox) {
         this.firebaseMessaging = firebaseMessaging;
         this.dispositivos = dispositivos;
+        this.outbox = outbox;
+        if (firebaseMessaging.isEmpty()) {
+            log.info("FCM deshabilitado; los eventos push quedan persistidos en outbox para reanudarse al configurar credenciales");
+        }
     }
 
-    @Async("pushNotificationExecutor")
-    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
-    public void enviar(NotificacionPushEvento evento) {
+    @Scheduled(fixedDelay = 2000, initialDelay = 2000)
+    public void procesarPendientes() {
         FirebaseMessaging messaging = firebaseMessaging.orElse(null);
         if (messaging == null) {
             return;
         }
 
+        for (String eventId : outbox.buscarDisponibles()) {
+            NotificacionPushOutboxTransactions.Reclamo reclamo = null;
+            try {
+                reclamo = outbox.reclamar(eventId);
+                if (reclamo == null) {
+                    continue;
+                }
+                enviar(reclamo.evento(), messaging);
+                outbox.marcarEnviada(reclamo.eventId(), reclamo.reclamoId());
+            } catch (RuntimeException exception) {
+                if (reclamo != null) {
+                    try {
+                        outbox.programarReintento(reclamo.eventId(), reclamo.reclamoId(),
+                                reclamo.intentos(), exception.getClass().getSimpleName());
+                    } catch (RuntimeException persistenciaException) {
+                        log.error("No se pudo reprogramar la notificacion {}: {}",
+                                reclamo.eventId(), persistenciaException.getClass().getSimpleName());
+                    }
+                    log.warn("Falló el envío de notificacion {}; se reintentara: {}",
+                            reclamo.eventId(), exception.getClass().getSimpleName());
+                } else {
+                    log.warn("No se pudo reclamar la notificacion {}: {}",
+                            eventId, exception.getClass().getSimpleName());
+                }
+            }
+        }
+    }
+
+    private void enviar(NotificacionPushEvento evento, FirebaseMessaging messaging) {
         LinkedHashSet<String> tokens = new LinkedHashSet<>();
         for (Long usuarioId : evento.usuarioIds()) {
-            try {
-                tokens.addAll(dispositivos.tokensActivos(usuarioId));
-            } catch (RuntimeException exception) {
-                log.warn("No se pudieron consultar dispositivos para usuario {}: {}",
-                        usuarioId, exception.getClass().getSimpleName());
-            }
+            tokens.addAll(dispositivos.tokensActivos(usuarioId));
         }
         if (tokens.isEmpty()) {
             return;
@@ -67,12 +94,10 @@ public class NotificacionPushService {
             try {
                 BatchResponse respuesta = messaging.sendEachForMulticast(mensaje);
                 if (respuesta.getFailureCount() > 0) {
-                    log.warn("FCM rechazo {} de {} notificaciones para traslado {}",
-                            respuesta.getFailureCount(), fin - inicio, evento.trasladoId());
+                    throw new IllegalStateException("FCM rechazo uno o mas tokens");
                 }
             } catch (FirebaseMessagingException | RuntimeException exception) {
-                log.warn("No se pudieron enviar notificaciones FCM para traslado {}: {}",
-                        evento.trasladoId(), exception.getClass().getSimpleName());
+                throw new IllegalStateException("Fallo de envio FCM", exception);
             }
         }
     }

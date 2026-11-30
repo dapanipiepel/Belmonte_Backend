@@ -48,6 +48,7 @@ public class OperacionEstadoVehiculo {
     public String getBarreraId() { return barreraId; }
     public String getProposito() { return proposito; }
     public String getEstado() { return estado; }
+    public Integer getSolicitudActivo() { return solicitudActivo; }
     public Integer getRespuestaCodigo() { return respuestaCodigo; }
     public String getRespuestaJson() { return respuestaJson; }
     public OffsetDateTime getExpiraEn() { return expiraEn; }

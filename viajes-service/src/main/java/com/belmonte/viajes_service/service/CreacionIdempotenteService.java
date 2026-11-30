@@ -41,25 +41,19 @@ public class CreacionIdempotenteService {
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Sesion invalida");
         }
         String hash = huella(request);
-        boolean reservaNueva = true;
         try {
             transacciones.reservar(clave, actor, sesion, jwtExpiraEn, hash);
         } catch (DuplicateKeyException exception) {
             if (!operaciones.existsById(clave)) {
                 throw exception;
             }
-            reservaNueva = false;
         }
-        var anterior = transacciones.preparar(clave, actor, sesion, hash);
+        var anterior = transacciones.preparar(clave, actor, hash);
         if (anterior != null) {
             return anterior;
         }
-        if (!reservaNueva) {
-            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
-                    "Operacion pendiente de confirmacion");
-        }
         if (request.pasajeroIds().size() > 50) {
-            return transacciones.rechazar(clave, actor, sesion, hash, 400,
+            return transacciones.rechazar(clave, actor, hash, 400,
                     "Un traslado admite hasta 50 pasajeros");
         }
         try {
@@ -69,15 +63,15 @@ public class CreacionIdempotenteService {
             if (exception.getStatusCode().value() != 404) {
                 throw exception;
             }
-            return transacciones.rechazar(clave, actor, sesion, hash, 404, exception.getReason());
+            return transacciones.rechazar(clave, actor, hash, 404, exception.getReason());
         }
         try {
-            return transacciones.procesar(clave, actor, sesion, hash, request);
+            return transacciones.procesar(clave, actor, hash, request);
         } catch (ResponseStatusException exception) {
             if (!exception.getStatusCode().is4xxClientError()) {
                 throw exception;
             }
-            return transacciones.rechazar(clave, actor, sesion, hash,
+            return transacciones.rechazar(clave, actor, hash,
                     exception.getStatusCode().value(), exception.getReason());
         }
     }

@@ -96,25 +96,32 @@ class AltaInicialYSessionManagementHttpTest {
         assertEquals(1, jdbc.queryForObject("SELECT activa FROM sesiones_usuario WHERE sesion_id = ?",
                 Integer.class, sesionNueva));
 
-        // Token anterior ya no sirve para renovar ni listar sesiones
+        // El reintento de renovacion devuelve el mismo reemplazo; otras rutas siguen rechazando el token anterior.
         mvc.perform(post("/api/auth/renovar").header("Authorization", "Bearer " + tokenInicial))
-                .andExpect(status().isUnauthorized());
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.accessToken").value(tokenNuevo));
         mvc.perform(get("/api/auth/sesiones").header("Authorization", "Bearer " + tokenInicial))
                 .andExpect(status().isUnauthorized());
 
-        // Concurrencia: dos renovaciones simultaneas con el mismo token nuevo -> una 200 y una 401
+        // Concurrencia: dos renovaciones simultaneas con el mismo token devuelven el mismo reemplazo.
+        record RespuestaRenovacion(int estado, String token) {}
         CountDownLatch inicio = new CountDownLatch(1);
         try (var executor = Executors.newFixedThreadPool(2)) {
-            var tarea = (java.util.concurrent.Callable<Integer>) () -> {
+            var tarea = (java.util.concurrent.Callable<RespuestaRenovacion>) () -> {
                 inicio.await();
-                return mvc.perform(post("/api/auth/renovar").header("Authorization", "Bearer " + tokenNuevo))
-                        .andReturn().getResponse().getStatus();
+                var response = mvc.perform(post("/api/auth/renovar")
+                                .header("Authorization", "Bearer " + tokenNuevo))
+                        .andReturn().getResponse();
+                return new RespuestaRenovacion(response.getStatus(),
+                        json.readTree(response.getContentAsString()).get("accessToken").asString());
             };
             var primera = executor.submit(tarea);
             var segunda = executor.submit(tarea);
             inicio.countDown();
-            assertEquals(List.of(200, 401), java.util.stream.Stream.of(
-                    primera.get(20, TimeUnit.SECONDS), segunda.get(20, TimeUnit.SECONDS)).sorted().toList());
+            var respuestas = List.of(primera.get(20, TimeUnit.SECONDS), segunda.get(20, TimeUnit.SECONDS));
+            assertEquals(List.of(200, 200), respuestas.stream()
+                    .map(RespuestaRenovacion::estado).sorted().toList());
+            assertEquals(respuestas.get(0).token(), respuestas.get(1).token());
         }
         assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM sesiones_usuario WHERE usuario_id = ? AND activa = 1",
                 Integer.class, usuarioId));

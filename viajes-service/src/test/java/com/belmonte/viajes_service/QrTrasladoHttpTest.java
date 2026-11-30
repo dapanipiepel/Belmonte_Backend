@@ -170,6 +170,14 @@ class QrTrasladoHttpTest {
                 .andExpect(jsonPath("$.conductorId").value(20))
                 .andExpect(jsonPath("$.vehiculoId").value(30));
 
+        mvc.perform(post("/api/traslados/{id}/qr/verificar", trasladoId)
+                        .header("Authorization", solicitanteAuth)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"qrToken\":\"" + qrToken + "\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.valid").value(true))
+                .andExpect(jsonPath("$.estadoActual").value("ASIGNADO"));
+
         // Token firmado con clave previa (rotada) sigue siendo válido
         String tokenConClavePrevia = Jwts.builder()
                 .header().type("belmonte-qr+jwt").keyId("belmonte-qr-v0").and()

@@ -51,6 +51,12 @@ public class EstadoVehiculoIdempotenteService {
         }
         var op = transacciones.leer(clave, actorId, vehiculoId, hash);
         if ("COMPLETADA".equals(op.estado()) || "EXPIRADA".equals(op.estado())) return op.resultado();
+        return completarPendiente(clave, actorId, vehiculoId, hash, activo, op);
+    }
+
+    private EstadoVehiculoTransacciones.Resultado completarPendiente(
+            String clave, Long actorId, Long vehiculoId, String hash, boolean activo,
+            EstadoVehiculoTransacciones.Operacion op) {
         if ("PENDIENTE".equals(op.estado())) {
             String estadoBarrera = viajes.preparar(op.barreraId(), vehiculoId, op.proposito());
             if ("RECHAZADA".equals(estadoBarrera)) {
@@ -89,6 +95,29 @@ public class EstadoVehiculoIdempotenteService {
                     transacciones.finalizar(op.clave(), op.actorId(), op.vehiculoId(), op.hash());
                 } catch (ResponseStatusException exception) {
                     log.warn("No se pudo cerrar una barrera de vehiculo: HTTP {}", exception.getStatusCode().value());
+                }
+            }
+        } while (pagina.size() == 100);
+    }
+
+    @Scheduled(fixedDelay = 60000, initialDelay = 60000)
+    @Transactional(propagation = Propagation.NEVER)
+    public void recuperarPendientes() {
+        String ultimaClave = null;
+        List<EstadoVehiculoTransacciones.Recuperacion> pagina;
+        do {
+            pagina = transacciones.pendientes(ultimaClave);
+            for (var op : pagina) {
+                ultimaClave = op.clave();
+                try {
+                    var actual = transacciones.leer(op.clave(), op.actorId(), op.vehiculoId(), op.hash());
+                    if ("PENDIENTE".equals(actual.estado())) {
+                        completarPendiente(op.clave(), op.actorId(), op.vehiculoId(), op.hash(),
+                                op.activo(), actual);
+                    }
+                } catch (RuntimeException exception) {
+                    log.warn("No se pudo reconciliar la operacion pendiente de vehiculo {}: {}",
+                            op.clave(), exception.getClass().getSimpleName());
                 }
             }
         } while (pagina.size() == 100);

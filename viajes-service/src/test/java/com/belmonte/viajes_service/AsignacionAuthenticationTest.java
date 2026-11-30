@@ -195,7 +195,7 @@ class AsignacionAuthenticationTest {
     }
 
     @Test
-    void creacionValidaAmbasComunasYNoRecuperaPendientesInciertas() throws Exception {
+    void creacionValidaComunasYReanudaPendientesConLaMismaClave() throws Exception {
         String authorization = "Bearer " + token("activa", "ADMINISTRADOR");
         doAnswer(invocation -> {
             assertFalse(TransactionSynchronizationManager.isActualTransactionActive());
@@ -226,9 +226,13 @@ class AsignacionAuthenticationTest {
             recursosCaidos = false;
         }
         int consultasAlReintentar = consultasComuna.get();
-        mvc.perform(creacion(incierta, authorization, creacionBody(1, 2)))
-                .andExpect(status().isServiceUnavailable());
-        assertEquals(consultasAlReintentar, consultasComuna.get());
+        String recuperada = mvc.perform(creacion(incierta, authorization, creacionBody(1, 2)))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        assertEquals(consultasAlReintentar + 2, consultasComuna.get());
+        assertEquals(recuperada, mvc.perform(creacion(incierta, authorization, creacionBody(1, 2)))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString());
+        assertEquals(consultasAlReintentar + 2, consultasComuna.get());
         String invalida = creacionBody(
                 1, 2, fechaHoraFutura(10, 0, 0), fechaHoraFutura(9, 0, 0));
         String claveInvalida = UUID.randomUUID().toString();

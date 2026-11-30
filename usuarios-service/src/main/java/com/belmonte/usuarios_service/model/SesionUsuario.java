@@ -38,6 +38,12 @@ public class SesionUsuario {
     @Column(name = "activa", nullable = false)
     private Integer activa = 1;
 
+    @Column(name = "renovada_a_sesion_id", length = 36)
+    private String renovadaASesionId;
+
+    @Column(name = "jwt_emitido_en_ms")
+    private Long jwtEmitidoEnMs;
+
     public SesionUsuario() {
     }
 
@@ -99,5 +105,21 @@ public class SesionUsuario {
 
     public void setActiva(Integer activa) {
         this.activa = activa;
+    }
+
+    public String getRenovadaASesionId() {
+        return renovadaASesionId;
+    }
+
+    public void setRenovadaASesionId(String renovadaASesionId) {
+        this.renovadaASesionId = renovadaASesionId;
+    }
+
+    public Long getJwtEmitidoEnMs() {
+        return jwtEmitidoEnMs;
+    }
+
+    public void setJwtEmitidoEnMs(Long jwtEmitidoEnMs) {
+        this.jwtEmitidoEnMs = jwtEmitidoEnMs;
     }
 }

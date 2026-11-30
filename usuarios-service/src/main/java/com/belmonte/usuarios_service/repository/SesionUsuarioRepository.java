@@ -19,6 +19,18 @@ public interface SesionUsuarioRepository extends JpaRepository<SesionUsuario, St
 
     Optional<SesionUsuario> findBySesionIdAndUsuario_IdUsuario(String sesionId, Long usuarioId);
 
+    @Query("""
+            select nueva.usuario.idUsuario as usuarioId
+            from SesionUsuario anterior, SesionUsuario nueva
+            where anterior.sesionId = :sesionId
+              and anterior.renovadaASesionId = nueva.sesionId
+              and anterior.usuario.idUsuario = nueva.usuario.idUsuario
+              and nueva.activa = 1
+              and nueva.fechaExpiracionInstante > :ahora
+            """)
+    Optional<SesionRenovada> findSesionRenovadaActiva(
+            @Param("sesionId") String sesionId, @Param("ahora") OffsetDateTime ahora);
+
     @Query("select s.usuario.idUsuario from SesionUsuario s where s.sesionId = :sesionId")
     Optional<Long> findUsuarioIdBySesionId(@Param("sesionId") String sesionId);
 
@@ -55,6 +67,10 @@ public interface SesionUsuarioRepository extends JpaRepository<SesionUsuario, St
             OffsetDateTime exp = getFechaExpiracionInstante();
             return exp != null && exp.toInstant().isAfter(ahora);
         }
+    }
+
+    interface SesionRenovada {
+        Long getUsuarioId();
     }
 
     interface SesionVigente {

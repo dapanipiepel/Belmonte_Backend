@@ -86,7 +86,7 @@ public class QrTrasladoController {
     @PostMapping("/{id}/qr/verificar")
     @Operation(
             summary = "Verificar código QR firmado en línea",
-            description = "Valida firma ES256, vigencia, correspondencia con el traslado y estado actual del traslado.")
+            description = "Verificación de lectura repetible: valida firma ES256, vigencia, correspondencia y estado actual, sin consumir el jti ni cambiar el traslado. Los cambios de estado se realizan por sus rutas específicas.")
     public ResponseEntity<QrVerificacionResponse> verificarQr(
             @PathVariable Long id,
             @Valid @RequestBody QrVerificarRequest request,

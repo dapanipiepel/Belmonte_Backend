@@ -159,7 +159,22 @@ public class CambioUsuarioTransacciones {
                 : operaciones.findByEstadoAndClaveGreaterThanOrderByClave("APLICADA", despuesDe, PageRequest.of(0, 100));
         return pagina.stream()
                 .map(op -> new Recuperacion(op.getClave(), op.getActorId(), op.getUsuarioId(),
-                        op.getSolicitudHash(), op.getBarreraId(), op.getProposito()))
+                        op.getSolicitudHash(), op.getBarreraId(), op.getProposito(), null, null))
+                .toList();
+    }
+
+    @Transactional(readOnly = true)
+    public List<Recuperacion> pendientes(String despuesDe) {
+        var pagina = despuesDe == null
+                ? operaciones.findByEstadoOrderByClave("PENDIENTE", PageRequest.of(0, 100))
+                : operaciones.findByEstadoAndClaveGreaterThanOrderByClave(
+                        "PENDIENTE", despuesDe, PageRequest.of(0, 100));
+        return pagina.stream()
+                .map(op -> new Recuperacion(op.getClave(), op.getActorId(), op.getUsuarioId(),
+                        op.getSolicitudHash(), op.getBarreraId(), op.getProposito(),
+                        "ESTADO".equals(op.getTipoSolicitud())
+                                ? Boolean.valueOf(Integer.valueOf(1).equals(op.getSolicitudActivo())) : null,
+                        op.getSolicitudRolId()))
                 .toList();
     }
 
@@ -205,5 +220,5 @@ public class CambioUsuarioTransacciones {
     public record Operacion(String estado, String barreraId, String proposito, Resultado resultado) {}
     public record Consulta(String estado, Integer codigo, JsonNode resultado) {}
     public record Recuperacion(String clave, Long actorId, Long usuarioId, String hash,
-                               String barreraId, String proposito) {}
+                               String barreraId, String proposito, Boolean activo, Long rolId) {}
 }

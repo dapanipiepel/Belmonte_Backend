@@ -15,6 +15,7 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.util.UUID;
 import com.belmonte.usuarios_service.model.Rol;
 import com.belmonte.usuarios_service.model.Persona;
 import com.belmonte.usuarios_service.model.Usuario;
@@ -51,6 +52,55 @@ class SessionValidationHttpTest {
     @Autowired private JwtService jwt;
     @Autowired private ObjectMapper json;
     @MockitoSpyBean private RelojBaseDatos reloj;
+
+    @Test
+    void renewalRetryWithRotatedTokenReturnsSameReplacementAndOnlyOnRenewalRoute() throws Exception {
+        String suffix = UUID.randomUUID().toString().substring(0, 8);
+        String email = suffix + "@example.invalid";
+        jdbc.update("INSERT INTO paises (nombre_pais) VALUES (?)", "Pais " + suffix);
+        jdbc.update("INSERT INTO tipos_documento (codigo_tipo) VALUES (?)", suffix);
+        jdbc.update("INSERT INTO roles (nombre_rol) VALUES (?)", "ROL_" + suffix);
+        Long pais = jdbc.queryForObject("SELECT id_pais FROM paises WHERE nombre_pais = ?",
+                Long.class, "Pais " + suffix);
+        Long tipo = jdbc.queryForObject("SELECT id_tipo_documento FROM tipos_documento WHERE codigo_tipo = ?",
+                Long.class, suffix);
+        Long rol = jdbc.queryForObject("SELECT id_rol FROM roles WHERE nombre_rol = ?",
+                Long.class, "ROL_" + suffix);
+        jdbc.update("INSERT INTO personas (pais_documento_id, tipo_documento_id, rut_dni, nombre_completo, email, fecha_creacion) "
+                        + "VALUES (?, ?, ?, 'Renovacion', ?, CURRENT_TIMESTAMP)",
+                pais, tipo, suffix, email);
+        Long persona = jdbc.queryForObject("SELECT id_persona FROM personas WHERE email = ?", Long.class, email);
+        jdbc.update("INSERT INTO usuarios (persona_id, rol_id, password, activo) VALUES (?, ?, ?, 1)",
+                persona, rol, new BCryptPasswordEncoder().encode("password"));
+        Long usuario = jdbc.queryForObject("SELECT id_usuario FROM usuarios WHERE persona_id = ?", Long.class, persona);
+        String login = mvc.perform(post("/api/auth/login").contentType("application/json")
+                        .content("{\"email\":\"" + email + "\",\"password\":\"password\"}"))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        String oldToken = json.readTree(login).get("accessToken").asString();
+        String oldSession = jwt.parseToken(oldToken).get("sessionId", String.class);
+
+        String first = mvc.perform(post("/api/auth/renovar").header("Authorization", "Bearer " + oldToken))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        String replacementToken = json.readTree(first).get("accessToken").asString();
+        String replacementSession = jwt.parseToken(replacementToken).get("sessionId", String.class);
+        String replay = mvc.perform(post("/api/auth/renovar").header("Authorization", "Bearer " + oldToken))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+
+        assertEquals(replacementToken, json.readTree(replay).get("accessToken").asString());
+        assertEquals(usuario, jwt.parseToken(replacementToken).get("usuarioId", Long.class));
+        assertEquals(0, jdbc.queryForObject(
+                "SELECT activa FROM sesiones_usuario WHERE sesion_id = ?", Integer.class, oldSession));
+        assertEquals(1, jdbc.queryForObject(
+                "SELECT activa FROM sesiones_usuario WHERE sesion_id = ?", Integer.class, replacementSession));
+        assertEquals(1, jdbc.queryForObject(
+                "SELECT COUNT(*) FROM sesiones_usuario WHERE usuario_id = ? AND activa = 1",
+                Integer.class, usuario));
+        mvc.perform(get("/api/auth/sesiones").header("Authorization", "Bearer " + oldToken))
+                .andExpect(status().isUnauthorized());
+    }
 
     @Test
     void loginPreservesResponseAndPersistsActiveSession() throws Exception {

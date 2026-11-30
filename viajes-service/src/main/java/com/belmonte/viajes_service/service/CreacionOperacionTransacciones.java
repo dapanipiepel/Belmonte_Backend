@@ -46,14 +46,14 @@ public class CreacionOperacionTransacciones {
     }
 
     @Transactional
-    public Resultado preparar(String clave, Long actor, String sesion, String hash) {
-        return anterior(cargar(clave), actor, sesion, hash);
+    public Resultado preparar(String clave, Long actor, String hash) {
+        return anterior(cargar(clave), actor, hash);
     }
 
     @Transactional
-    public Resultado procesar(String clave, Long actor, String sesion, String hash, TrasladoRequest request) {
+    public Resultado procesar(String clave, Long actor, String hash, TrasladoRequest request) {
         OperacionTraslado operacion = cargar(clave);
-        Resultado anterior = anterior(operacion, actor, sesion, hash);
+        Resultado anterior = anterior(operacion, actor, hash);
         if (anterior != null) {
             return anterior;
         }
@@ -64,9 +64,9 @@ public class CreacionOperacionTransacciones {
     }
 
     @Transactional
-    public Resultado rechazar(String clave, Long actor, String sesion, String hash, int codigo, String mensaje) {
+    public Resultado rechazar(String clave, Long actor, String hash, int codigo, String mensaje) {
         OperacionTraslado operacion = cargar(clave);
-        Resultado anterior = anterior(operacion, actor, sesion, hash);
+        Resultado anterior = anterior(operacion, actor, hash);
         if (anterior != null) {
             return anterior;
         }
@@ -95,7 +95,7 @@ public class CreacionOperacionTransacciones {
         return new Consulta("COMPLETADA", operacion.getRespuestaCodigo(), json.readTree(operacion.getRespuestaJson()));
     }
 
-    private Resultado anterior(OperacionTraslado operacion, Long actor, String sesion, String hash) {
+    private Resultado anterior(OperacionTraslado operacion, Long actor, String hash) {
         if ("EXPIRADA".equals(operacion.getEstadoOperacion())) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Clave de idempotencia expirada");
         }
@@ -112,10 +112,6 @@ public class CreacionOperacionTransacciones {
         }
         if (!"PENDIENTE".equals(operacion.getEstadoOperacion())) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Clave de idempotencia anterior no verificable");
-        }
-        if (!Objects.equals(operacion.getSesionOriginal(), sesion)) {
-            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
-                    "Operacion pendiente de la sesion original");
         }
         return null;
     }

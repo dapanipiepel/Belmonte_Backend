@@ -52,6 +52,9 @@ public class OperacionCambioUsuario {
     public String getBarreraId() { return barreraId; }
     public String getProposito() { return proposito; }
     public String getEstado() { return estado; }
+    public String getTipoSolicitud() { return tipoSolicitud; }
+    public Integer getSolicitudActivo() { return solicitudActivo; }
+    public Long getSolicitudRolId() { return solicitudRolId; }
     public Integer getRespuestaCodigo() { return respuestaCodigo; }
     public String getRespuestaJson() { return respuestaJson; }
     public OffsetDateTime getExpiraEn() { return expiraEn; }

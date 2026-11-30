@@ -194,15 +194,26 @@ public java.util.List<Usuario> listarUsuarios() {
 
         OffsetDateTime ahora = reloj.ahora();
         Instant instanteAhora = ahora.toInstant();
-        exigirSesionActualVigente(usuario, actor, instanteAhora);
+        SesionUsuario sesionActual = sesionUsuarioRepository.findById(actor.sesionId())
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Sesion invalida"));
+        entityManager.refresh(sesionActual);
+        if (!Integer.valueOf(1).equals(sesionActual.getActiva())) {
+            return recuperarRenovacion(usuario, sesionActual, actor, instanteAhora);
+        }
 
+        exigirSesionActualVigente(usuario, actor, instanteAhora);
+        String nuevaSesionId = UUID.randomUUID().toString();
         int revocadas = sesionUsuarioRepository.revokeActiveBySesionIdAndUsuarioId(
                 actor.sesionId(), actor.usuarioId(), ahora);
         if (revocadas != 1) {
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Sesion revocada o vencida");
         }
-
-        return crearRespuestaSesion(usuario, instanteAhora);
+        sesionActual.setActiva(0);
+        sesionActual.setFechaRevocacion(ahora);
+        Map<String, Object> respuesta = crearRespuestaSesion(usuario, instanteAhora, nuevaSesionId);
+        sesionActual.setRenovadaASesionId(nuevaSesionId);
+        sesionUsuarioRepository.save(sesionActual);
+        return respuesta;
     }
 
     @Transactional(readOnly = true)
@@ -315,18 +326,32 @@ public java.util.List<Usuario> listarUsuarios() {
     }
 
     private Map<String, Object> crearRespuestaSesion(Usuario usuario, Instant instanteInicio) {
+        return crearRespuestaSesion(usuario, instanteInicio, UUID.randomUUID().toString());
+    }
+
+    private Map<String, Object> crearRespuestaSesion(
+            Usuario usuario, Instant instanteInicio, String sesionId) {
         LocalDateTime started = LocalDateTime.ofInstant(instanteInicio, ZoneId.systemDefault());
         SesionUsuario session = new SesionUsuario();
-        session.setSesionId(UUID.randomUUID().toString());
+        session.setSesionId(sesionId);
         session.setUsuario(usuario);
         session.setFechaInicio(started);
         session.setFechaExpiracion(started.plusNanos(jwtService.getExpirationMillis() * 1_000_000));
         session.setFechaExpiracionInstante(instanteInicio.plusMillis(jwtService.getExpirationMillis())
                 .truncatedTo(ChronoUnit.SECONDS).atOffset(ZoneOffset.UTC));
         session.setActiva(1);
-        sesionUsuarioRepository.save(session);
+        session.setJwtEmitidoEnMs(instanteInicio.toEpochMilli());
+        sesionUsuarioRepository.saveAndFlush(session);
+        return respuestaSesion(usuario, session);
+    }
+
+    private Map<String, Object> respuestaSesion(Usuario usuario, SesionUsuario session) {
+        Long emitidoEn = session.getJwtEmitidoEnMs();
+        if (emitidoEn == null) {
+            throw new IllegalStateException("La sesion no tiene instante de emision JWT");
+        }
         String token = jwtService.createToken(usuario.getPersona().getEmail(), usuario.getIdUsuario(),
-                session.getSesionId(), List.of(usuario.getRol().getNombreRol()), instanteInicio);
+                session.getSesionId(), List.of(usuario.getRol().getNombreRol()), Instant.ofEpochMilli(emitidoEn));
         return Map.of(
                 "accessToken", token,
                 "tokenType", "Bearer",
@@ -338,6 +363,25 @@ public java.util.List<Usuario> listarUsuarios() {
                         "email", usuario.getPersona().getEmail(),
                         "rol", usuario.getRol().getNombreRol(),
                         "activo", usuario.getActivo()));
+    }
+
+    private Map<String, Object> recuperarRenovacion(
+            Usuario usuario, SesionUsuario sesionAnterior, IdentidadSesion actor, Instant ahora) {
+        if (!Integer.valueOf(1).equals(usuario.getActivo())
+                || actor.jwtExpiraEn() == null
+                || !actor.jwtExpiraEn().toInstant().isAfter(ahora)
+                || sesionAnterior.getRenovadaASesionId() == null) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Sesion revocada o vencida");
+        }
+        SesionUsuario nueva = sesionUsuarioRepository.findById(sesionAnterior.getRenovadaASesionId())
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Sesion revocada o vencida"));
+        entityManager.refresh(nueva);
+        if (!nueva.getUsuario().getIdUsuario().equals(usuario.getIdUsuario())
+                || !Integer.valueOf(1).equals(nueva.getActiva())
+                || !nueva.vigenteEn(ahora)) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Sesion revocada o vencida");
+        }
+        return respuestaSesion(usuario, nueva);
     }
 
     private void exigirSesionActualVigente(Usuario usuario, IdentidadSesion actor, Instant instanteAhora) {

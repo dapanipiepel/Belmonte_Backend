@@ -206,6 +206,23 @@ class CambioUsuarioCoordinacionTest {
     }
 
     @Test
+    void recoveryCompletesPendingOperationAfterBarrierResponseWasLost() throws Exception {
+        invalida = true;
+        mvc.perform(estado(admin, conductor.id(), "recuperar-pendiente", false))
+                .andExpect(status().isServiceUnavailable());
+        assertEquals("PENDIENTE", estadoOperacion("recuperar-pendiente"));
+        assertEquals("ABIERTA", BARRERAS.get(barrera("recuperar-pendiente")));
+
+        invalida = false;
+        cambios.recuperarPendientes();
+
+        assertEquals("COMPLETADA", estadoOperacion("recuperar-pendiente"));
+        assertEquals("CERRADA", BARRERAS.get(barrera("recuperar-pendiente")));
+        assertEquals(0, jdbc.queryForObject(
+                "SELECT activo FROM usuarios WHERE id_usuario = ?", Integer.class, conductor.id()));
+    }
+
+    @Test
     void jwtSinVencimientoNoInventaUnaFecha() throws Exception {
         var key = Keys.hmacShaKeyFor(MessageDigest.getInstance("SHA-256")
                 .digest("test-jwt-secret-not-for-deployment".getBytes(StandardCharsets.UTF_8)));
@@ -408,14 +425,14 @@ class CambioUsuarioCoordinacionTest {
                     throw new IOException(exception);
                 }
             }
-            if (invalida) {
-                responder(exchange, 200, "{}");
-                return;
-            }
             String proposito = body.contains("CAMBIO_COMPATIBLE") ? "CAMBIO_COMPATIBLE" : "BAJA";
             PROPOSITOS.put(id, proposito);
             String estado = BARRERAS.computeIfAbsent(id,
                     ignored -> rechazar && "BAJA".equals(proposito) ? "RECHAZADA" : "ABIERTA");
+            if (invalida) {
+                responder(exchange, 200, "{}");
+                return;
+            }
             responder(exchange, "RECHAZADA".equals(estado) ? 409 : 200, "{\"estado\":\"" + estado + "\"}");
         } finally {
             exchange.close();
