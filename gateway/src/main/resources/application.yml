@@ -12,6 +12,8 @@ spring:
           httpclient:
             connect-timeout: 3000
             response-timeout: 10s
+          x-forwarded:
+            enabled: false
           default-filters:
             - RemoveRequestHeader=X-Belmonte-Internal-Secret
           routes:
@@ -40,3 +42,11 @@ springdoc:
         url: /v3/api-docs/vehiculos
       - name: Viajes
         url: /v3/api-docs/viajes
+
+belmonte:
+  gateway:
+    trusted-proxies: ${GATEWAY_TRUSTED_PROXIES:127.0.0.1/32,::1/128,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16}
+    auth-rate-limit:
+      enabled: ${GATEWAY_AUTH_RATE_LIMIT_ENABLED:true}
+      max-requests-per-minute: ${GATEWAY_AUTH_RATE_LIMIT_RPM:60}
+      max-origins: ${GATEWAY_AUTH_RATE_LIMIT_MAX_ORIGINS:10000}

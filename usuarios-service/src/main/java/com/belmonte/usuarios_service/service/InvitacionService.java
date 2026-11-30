@@ -8,9 +8,9 @@ import com.belmonte.usuarios_service.repository.PersonaRepository;
 import com.belmonte.usuarios_service.repository.RolRepository;
 import com.belmonte.usuarios_service.repository.UsuarioRepository;
 import com.belmonte.usuarios_service.security.IdentidadSesion;
+import com.belmonte.usuarios_service.security.PoliticaPassword;
 import com.belmonte.usuarios_service.security.TokenUtil;
 import jakarta.validation.constraints.Email;
-import java.nio.charset.StandardCharsets;
 import java.time.OffsetDateTime;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -140,8 +140,7 @@ public class InvitacionService {
 
     @Transactional
     public void activar(String token, String password) {
-        if (token == null || !token.matches("[A-Za-z0-9_-]{43}") || password == null || password.isBlank()
-                || password.getBytes(StandardCharsets.UTF_8).length > 72) {
+        if (token == null || !token.matches("[A-Za-z0-9_-]{43}") || !PoliticaPassword.esValida(password)) {
             throw invalida();
         }
         String hash = tokens.hashTokenSHA256(token);

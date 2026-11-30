@@ -25,11 +25,23 @@ public interface SesionUsuarioRepository extends JpaRepository<SesionUsuario, St
             where anterior.sesionId = :sesionId
               and anterior.renovadaASesionId = nueva.sesionId
               and anterior.usuario.idUsuario = nueva.usuario.idUsuario
+              and anterior.fechaRevocacion is not null
+              and anterior.fechaRevocacion >= :limiteVentana
               and nueva.activa = 1
               and nueva.fechaExpiracionInstante > :ahora
             """)
     Optional<SesionRenovada> findSesionRenovadaActiva(
-            @Param("sesionId") String sesionId, @Param("ahora") OffsetDateTime ahora);
+            @Param("sesionId") String sesionId,
+            @Param("ahora") OffsetDateTime ahora,
+            @Param("limiteVentana") OffsetDateTime limiteVentana);
+
+    @Query("""
+            select anterior.usuario.idUsuario
+            from SesionUsuario anterior
+            where anterior.sesionId = :sesionId
+              and anterior.renovadaASesionId is not null
+            """)
+    Optional<Long> findUsuarioIdDeSesionRotada(@Param("sesionId") String sesionId);
 
     @Query("select s.usuario.idUsuario from SesionUsuario s where s.sesionId = :sesionId")
     Optional<Long> findUsuarioIdBySesionId(@Param("sesionId") String sesionId);

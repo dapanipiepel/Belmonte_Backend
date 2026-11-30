@@ -4,6 +4,7 @@ import com.belmonte.usuarios_service.dto.MensajeResponse;
 import com.belmonte.usuarios_service.repository.UsuarioRepository;
 import com.belmonte.usuarios_service.security.IdentidadSesion;
 import com.belmonte.usuarios_service.security.LimiteIdentidad;
+import com.belmonte.usuarios_service.security.TrustedProxyClientIpResolver;
 import com.belmonte.usuarios_service.service.CorreoIdentidadService;
 import com.belmonte.usuarios_service.service.InvitacionService;
 import com.belmonte.usuarios_service.service.NormalizadorPasajero;
@@ -41,14 +42,17 @@ public class IdentidadController {
     private final UsuarioRepository usuarios;
     private final CorreoIdentidadService correo;
     private final LimiteIdentidad limite;
+    private final TrustedProxyClientIpResolver clientIpResolver;
 
     public IdentidadController(InvitacionService invitaciones, RecuperacionPasswordService recuperaciones,
-            UsuarioRepository usuarios, CorreoIdentidadService correo, LimiteIdentidad limite) {
+            UsuarioRepository usuarios, CorreoIdentidadService correo, LimiteIdentidad limite,
+            TrustedProxyClientIpResolver clientIpResolver) {
         this.invitaciones = invitaciones;
         this.recuperaciones = recuperaciones;
         this.usuarios = usuarios;
         this.correo = correo;
         this.limite = limite;
+        this.clientIpResolver = clientIpResolver;
     }
 
     @PostMapping("/api/invitaciones")
@@ -123,7 +127,7 @@ public class IdentidadController {
     @PostMapping("/api/auth/activar")
     public ResponseEntity<MensajeResponse> activar(@Valid @RequestBody TokenRequest request,
             HttpServletRequest servletRequest) {
-        limite.comprobar(servletRequest.getRemoteAddr());
+        limite.comprobar(clientIpResolver.resolverIpCliente(servletRequest));
         invitaciones.activar(request.token(), request.password());
         return respuesta(HttpStatus.OK, "Cuenta activada");
     }
@@ -131,7 +135,7 @@ public class IdentidadController {
     @PostMapping("/api/auth/recuperacion")
     public ResponseEntity<MensajeResponse> solicitar(@Valid @RequestBody CorreoRequest request,
             HttpServletRequest servletRequest) {
-        limite.comprobar(servletRequest.getRemoteAddr());
+        limite.comprobar(clientIpResolver.resolverIpCliente(servletRequest));
         usuarios.findIdByEmail(request.email().trim()).ifPresent(id -> {
             try {
                 var enlace = recuperaciones.emitirParaEmail(id, request.email().trim());
@@ -148,7 +152,7 @@ public class IdentidadController {
     @PostMapping("/api/auth/recuperacion/cambiar")
     public ResponseEntity<MensajeResponse> cambiar(@Valid @RequestBody TokenRequest request,
             HttpServletRequest servletRequest) {
-        limite.comprobar(servletRequest.getRemoteAddr());
+        limite.comprobar(clientIpResolver.resolverIpCliente(servletRequest));
         recuperaciones.cambiarPassword(request.token(), request.password());
         return respuesta(HttpStatus.OK, "Contrasena actualizada");
     }
@@ -178,8 +182,8 @@ public class IdentidadController {
     public record TokenRequest(
             @Schema(description = "Token recibido por correo", example = "9f86d081884c7d659a2feaa0c55ad015")
             @NotBlank @Size(max = 128) String token,
-            @Schema(description = "Nueva contraseña", example = "NuevaClave123!")
-            @NotBlank @Size(max = 72) String password) {
+            @Schema(description = "Nueva contraseña (mínimo 8 caracteres, máximo 72 bytes UTF-8)", example = "NuevaClave123!")
+            @NotBlank @Size(min = 8, max = 72) String password) {
         @Override
         public String toString() {
             return "TokenRequest[***]";

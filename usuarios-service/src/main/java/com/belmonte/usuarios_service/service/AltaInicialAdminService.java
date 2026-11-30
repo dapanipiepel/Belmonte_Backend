@@ -10,6 +10,7 @@ import com.belmonte.usuarios_service.repository.PersonaRepository;
 import com.belmonte.usuarios_service.repository.RolRepository;
 import com.belmonte.usuarios_service.repository.TipoDocumentoRepository;
 import com.belmonte.usuarios_service.repository.UsuarioRepository;
+import com.belmonte.usuarios_service.security.PoliticaPassword;
 import java.nio.charset.StandardCharsets;
 import java.util.Locale;
 import org.slf4j.Logger;
@@ -23,8 +24,6 @@ import org.springframework.transaction.annotation.Transactional;
 public class AltaInicialAdminService {
     private static final Logger log = LoggerFactory.getLogger(AltaInicialAdminService.class);
     private static final String ROL_ADMINISTRADOR = "ADMINISTRADOR";
-    private static final int MIN_PASSWORD_CHARS = 8;
-    private static final int MAX_PASSWORD_BYTES = 72;
 
     private final UsuarioRepository usuarios;
     private final PersonaRepository personas;
@@ -174,11 +173,9 @@ public class AltaInicialAdminService {
     }
 
     private void validarPassword(String password) {
-        if (password == null || password.isBlank() || password.length() < MIN_PASSWORD_CHARS
-                || password.getBytes(StandardCharsets.UTF_8).length > MAX_PASSWORD_BYTES) {
-            throw new IllegalStateException(
-                    "Contrasena de alta inicial invalida (requiere entre 8 caracteres y 72 bytes UTF-8)");
-        }
+        PoliticaPassword.exigirValidaEnArranque(
+                password,
+                "Contrasena de alta inicial invalida (requiere entre 8 caracteres y 72 bytes UTF-8)");
     }
 
     private String validarTextoObligatorio(String valor, int max, String campo) {

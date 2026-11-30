@@ -352,7 +352,7 @@ class UsuariosOracleMigrationTest {
                 + "ON p.id_persona = u.persona_id WHERE p.email = 'usuario-pasajeros@example.invalid'", Long.class);
         var anterior = recuperaciones.emitir(id);
         var actual = recuperaciones.emitir(id);
-        assertThrows(ResponseStatusException.class, () -> recuperaciones.cambiarPassword(anterior.token(), "nuevo"));
+        assertThrows(ResponseStatusException.class, () -> recuperaciones.cambiarPassword(anterior.token(), "ClaveNueva1"));
         var inicio = new CountDownLatch(1);
         try (var executor = Executors.newFixedThreadPool(2)) {
             var tareas = new java.util.ArrayList<Future<Integer>>();
@@ -360,7 +360,7 @@ class UsuariosOracleMigrationTest {
                 tareas.add(executor.submit(() -> {
                     inicio.await();
                     try {
-                        recuperaciones.cambiarPassword(actual.token(), "nuevo");
+                        recuperaciones.cambiarPassword(actual.token(), "ClaveNueva1");
                         return 200;
                     } catch (ResponseStatusException exception) {
                         return exception.getStatusCode().value();

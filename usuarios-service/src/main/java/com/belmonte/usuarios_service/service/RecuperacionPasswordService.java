@@ -5,8 +5,8 @@ import com.belmonte.usuarios_service.model.Usuario;
 import com.belmonte.usuarios_service.repository.RecuperacionPasswordRepository;
 import com.belmonte.usuarios_service.repository.SesionUsuarioRepository;
 import com.belmonte.usuarios_service.repository.UsuarioRepository;
+import com.belmonte.usuarios_service.security.PoliticaPassword;
 import com.belmonte.usuarios_service.security.TokenUtil;
-import java.nio.charset.StandardCharsets;
 import java.time.OffsetDateTime;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -62,8 +62,7 @@ public class RecuperacionPasswordService {
 
     @Transactional
     public void cambiarPassword(String token, String nuevaPassword) {
-        if (token == null || token.isBlank() || nuevaPassword == null || nuevaPassword.isBlank()
-                || nuevaPassword.getBytes(StandardCharsets.UTF_8).length > 72) {
+        if (token == null || token.isBlank() || !PoliticaPassword.esValida(nuevaPassword)) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Token o contrasena invalidos");
         }
         String hash = tokens.hashTokenSHA256(token);

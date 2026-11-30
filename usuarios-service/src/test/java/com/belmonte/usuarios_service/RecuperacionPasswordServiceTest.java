@@ -60,17 +60,17 @@ class RecuperacionPasswordServiceTest {
         assertFalse(ultimo.toString().contains(ultimo.token()));
         assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM recuperaciones_password WHERE token_hash = ?",
                 Integer.class, tokens.hashTokenSHA256(ultimo.token())));
-        assertThrows(ResponseStatusException.class, () -> recuperaciones.cambiarPassword(primero.token(), "nuevo"));
-        recuperaciones.cambiarPassword(ultimo.token(), "nuevo");
-        assertThrows(ResponseStatusException.class, () -> recuperaciones.cambiarPassword(ultimo.token(), "otro"));
+        assertThrows(ResponseStatusException.class, () -> recuperaciones.cambiarPassword(primero.token(), "ClaveNueva1"));
+        recuperaciones.cambiarPassword(ultimo.token(), "ClaveNueva1");
+        assertThrows(ResponseStatusException.class, () -> recuperaciones.cambiarPassword(ultimo.token(), "ClaveOtra1"));
         assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM sesiones_usuario WHERE usuario_id = ? AND activa = 1",
                 Integer.class, fixture.id()));
         assertEquals(2, jdbc.queryForObject(
                 "SELECT COUNT(*) FROM sesiones_usuario WHERE usuario_id = ? AND activa = 0 AND fecha_revocacion IS NOT NULL",
                 Integer.class, fixture.id()));
         String hash = jdbc.queryForObject("SELECT password FROM usuarios WHERE id_usuario = ?", String.class, fixture.id());
-        assertNotEquals("nuevo", hash);
-        assertTrue(new BCryptPasswordEncoder().matches("nuevo", hash));
+        assertNotEquals("ClaveNueva1", hash);
+        assertTrue(new BCryptPasswordEncoder().matches("ClaveNueva1", hash));
         assertFalse(new BCryptPasswordEncoder().matches("password", hash));
     }
 
@@ -83,7 +83,7 @@ class RecuperacionPasswordServiceTest {
                 .when(sesiones).revokeAllByUsuarioIdWithTimestamp(eq(fixture.id()), any());
         try {
             assertThrows(DataAccessResourceFailureException.class,
-                    () -> recuperaciones.cambiarPassword(enlace.token(), "nuevo"));
+                    () -> recuperaciones.cambiarPassword(enlace.token(), "ClaveNueva1"));
         } finally {
             reset(sesiones);
         }
@@ -93,7 +93,7 @@ class RecuperacionPasswordServiceTest {
                 Integer.class, tokens.hashTokenSHA256(enlace.token())));
         assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM sesiones_usuario WHERE usuario_id = ? AND activa = 1",
                 Integer.class, fixture.id()));
-        recuperaciones.cambiarPassword(enlace.token(), "nuevo");
+        recuperaciones.cambiarPassword(enlace.token(), "ClaveNueva1");
     }
 
     @Test
@@ -105,13 +105,13 @@ class RecuperacionPasswordServiceTest {
         doReturn(enlace.fechaExpiracion()).when(reloj).ahora();
         try {
             assertThrows(ResponseStatusException.class,
-                    () -> recuperaciones.cambiarPassword(enlace.token(), "nuevo"));
+                    () -> recuperaciones.cambiarPassword(enlace.token(), "ClaveNueva1"));
         } finally {
             reset(reloj);
         }
         assertEquals(0, jdbc.queryForObject("SELECT usada FROM recuperaciones_password WHERE token_hash = ?",
                 Integer.class, tokens.hashTokenSHA256(enlace.token())));
-        recuperaciones.cambiarPassword(enlace.token(), "nuevo");
+        recuperaciones.cambiarPassword(enlace.token(), "ClaveNueva1");
     }
 
     @Test

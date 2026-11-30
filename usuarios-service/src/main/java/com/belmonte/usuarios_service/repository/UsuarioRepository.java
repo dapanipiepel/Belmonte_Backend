@@ -36,7 +36,7 @@ public interface UsuarioRepository extends JpaRepository<Usuario, Long> {
     @Query("select u.persona.idPersona from Usuario u where u.persona.idPersona in :personaIds")
     Set<Long> findPersonaIdsConUsuario(@Param("personaIds") Collection<Long> personaIds);
 
-    @Query("select u.idUsuario from Usuario u where u.persona.email = :email")
+    @Query("select u.idUsuario from Usuario u where lower(u.persona.email) = lower(:email)")
     Optional<Long> findIdByEmail(@Param("email") String email);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)

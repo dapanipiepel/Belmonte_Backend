@@ -222,7 +222,7 @@ class SessionValidationHttpTest {
         Rol rol = new Rol();
         rol.setIdRol(rolNuevo);
         request.setRol(rol);
-        request.setPassword("nueva");
+        request.setPassword("ClaveNueva1");
         assertEquals(400, assertThrows(ResponseStatusException.class,
                 () -> usuarios.registrarUsuario(request)).getStatusCode().value());
         assertEquals(0, jdbc.queryForObject("SELECT activo FROM usuarios WHERE id_usuario = ?", Integer.class, usuarioId));

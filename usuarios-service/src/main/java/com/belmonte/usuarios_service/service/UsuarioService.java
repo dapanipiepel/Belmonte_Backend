@@ -11,20 +11,26 @@ import com.belmonte.usuarios_service.repository.RolRepository;
 import com.belmonte.usuarios_service.repository.UsuarioRepository;
 import com.belmonte.usuarios_service.repository.SesionUsuarioRepository;
 import com.belmonte.usuarios_service.security.IdentidadSesion;
+import com.belmonte.usuarios_service.security.PoliticaPassword;
+import com.belmonte.usuarios_service.security.ReutilizacionTokenRotadoException;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.LockModeType;
-import java.nio.charset.StandardCharsets;
 import java.time.LocalDateTime;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -35,6 +41,10 @@ import org.springframework.web.server.ResponseStatusException;
 @Service
 public class UsuarioService {
 
+    private static final Logger log = LoggerFactory.getLogger(UsuarioService.class);
+    private static final int MAX_PROFUNDIDAD_CADENA_SESION = 50;
+    private static final String ERROR_CREDENCIALES = "Correo o contrasena incorrectos";
+
     private final UsuarioRepository usuarioRepository;
     private final PersonaRepository personaRepository;
     private final RolRepository rolRepository;
@@ -44,6 +54,8 @@ public class UsuarioService {
     private final RelojBaseDatos reloj;
     private final PasswordEncoder passwordEncoder;
     private final boolean altaDirectaHabilitada;
+    private final long ventanaReintentoRenovacionSegundos;
+    private final String dummyPasswordHash;
 
     public UsuarioService(
             UsuarioRepository usuarioRepository,
@@ -54,8 +66,12 @@ public class UsuarioService {
             EntityManager entityManager,
             RelojBaseDatos reloj,
             PasswordEncoder passwordEncoder,
-            @Value("${belmonte.usuarios.alta-directa-habilitada:true}") boolean altaDirectaHabilitada) {
-
+            @Value("${belmonte.usuarios.alta-directa-habilitada:true}") boolean altaDirectaHabilitada,
+            @Value("${auth.renovacion.ventana-reintento-segundos:45}") long ventanaReintentoRenovacionSegundos) {
+        if (ventanaReintentoRenovacionSegundos < 1 || ventanaReintentoRenovacionSegundos > 60) {
+            throw new IllegalStateException(
+                    "auth.renovacion.ventana-reintento-segundos debe estar entre 1 y 60 segundos");
+        }
         this.usuarioRepository = usuarioRepository;
         this.personaRepository = personaRepository;
         this.rolRepository = rolRepository;
@@ -65,6 +81,8 @@ public class UsuarioService {
         this.reloj = reloj;
         this.passwordEncoder = passwordEncoder;
         this.altaDirectaHabilitada = altaDirectaHabilitada;
+        this.ventanaReintentoRenovacionSegundos = ventanaReintentoRenovacionSegundos;
+        this.dummyPasswordHash = passwordEncoder.encode("belmonte-dummy-password-timing-guard");
     }
 
     @Transactional
@@ -102,14 +120,9 @@ public class UsuarioService {
             );
         }
 
-        if (usuario.getPassword() == null
-                || usuario.getPassword().isBlank()
-                || usuario.getPassword().getBytes(StandardCharsets.UTF_8).length > 72) {
-            throw new ResponseStatusException(
-                    HttpStatus.BAD_REQUEST,
-                    "La contrasena es obligatoria y admite hasta 72 bytes UTF-8"
-            );
-        }
+        PoliticaPassword.exigirValida(
+                usuario.getPassword(),
+                "La contrasena debe tener entre 8 caracteres y 72 bytes UTF-8");
 
         Integer estadoSolicitado = usuario.getActivo();
         if (estadoSolicitado != null && estadoSolicitado != 0 && estadoSolicitado != 1) {
@@ -165,27 +178,34 @@ public java.util.List<Usuario> listarUsuarios() {
 
     @Transactional
     public Map<String, Object> iniciarSesion(String email, String password) {
-        Long id = usuarioRepository.findIdByEmail(email)
-                .orElseThrow(() -> new ResponseStatusException(
-                        HttpStatus.UNAUTHORIZED, "Correo o contrasena incorrectos"));
-        Usuario usuario = usuarioRepository.findForUpdate(id)
-                .orElseThrow(() -> new ResponseStatusException(
-                        HttpStatus.UNAUTHORIZED, "Correo o contrasena incorrectos"));
+        if (email == null || email.isBlank() || password == null || password.isBlank()) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST, "Debe ingresar correo y contrasena");
+        }
+        PoliticaPassword.exigirLimiteBytesLogin(password);
+        String emailNormalizado = email.trim().toLowerCase(Locale.ROOT);
+        Long id = usuarioRepository.findIdByEmail(emailNormalizado).orElse(null);
+        if (id == null) {
+            passwordEncoder.matches(password, dummyPasswordHash);
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, ERROR_CREDENCIALES);
+        }
+        Usuario usuario = usuarioRepository.findForUpdate(id).orElse(null);
+        if (usuario == null) {
+            passwordEncoder.matches(password, dummyPasswordHash);
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, ERROR_CREDENCIALES);
+        }
         entityManager.refresh(usuario, LockModeType.PESSIMISTIC_WRITE);
 
-        if (!passwordEncoder.matches(password, usuario.getPassword())) {
-            throw new ResponseStatusException(
-                    HttpStatus.UNAUTHORIZED, "Correo o contrasena incorrectos");
-        }
-        if (usuario.getActivo() == null || usuario.getActivo() != 1) {
-            throw new ResponseStatusException(
-                    HttpStatus.UNAUTHORIZED, "La cuenta esta desactivada");
+        boolean passwordValida = passwordEncoder.matches(password, usuario.getPassword());
+        boolean cuentaActiva = Integer.valueOf(1).equals(usuario.getActivo());
+        if (!passwordValida || !cuentaActiva) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, ERROR_CREDENCIALES);
         }
 
         return crearRespuestaSesion(usuario, reloj.ahora().toInstant());
     }
 
-    @Transactional
+    @Transactional(noRollbackFor = ReutilizacionTokenRotadoException.class)
     public Map<String, Object> renovarSesion(IdentidadSesion actor) {
         validarIdentidad(actor);
         Usuario usuario = usuarioRepository.findForUpdate(actor.usuarioId())
@@ -198,7 +218,7 @@ public java.util.List<Usuario> listarUsuarios() {
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Sesion invalida"));
         entityManager.refresh(sesionActual);
         if (!Integer.valueOf(1).equals(sesionActual.getActiva())) {
-            return recuperarRenovacion(usuario, sesionActual, actor, instanteAhora);
+            return recuperarRenovacion(usuario, sesionActual, actor, ahora);
         }
 
         exigirSesionActualVigente(usuario, actor, instanteAhora);
@@ -366,12 +386,23 @@ public java.util.List<Usuario> listarUsuarios() {
     }
 
     private Map<String, Object> recuperarRenovacion(
-            Usuario usuario, SesionUsuario sesionAnterior, IdentidadSesion actor, Instant ahora) {
+            Usuario usuario, SesionUsuario sesionAnterior, IdentidadSesion actor, OffsetDateTime ahoraOffset) {
+        Instant ahora = ahoraOffset.toInstant();
         if (!Integer.valueOf(1).equals(usuario.getActivo())
                 || actor.jwtExpiraEn() == null
                 || !actor.jwtExpiraEn().toInstant().isAfter(ahora)
                 || sesionAnterior.getRenovadaASesionId() == null) {
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Sesion revocada o vencida");
+        }
+        OffsetDateTime revocadaEn = sesionAnterior.getFechaRevocacion();
+        boolean dentroDeVentana = revocadaEn != null
+                && !ahora.isAfter(revocadaEn.toInstant().plusSeconds(ventanaReintentoRenovacionSegundos));
+        if (!dentroDeVentana) {
+            int descendientesRevocadas = revocarCadenaDescendiente(
+                    usuario.getIdUsuario(), sesionAnterior.getRenovadaASesionId(), ahoraOffset);
+            log.warn("Reutilizacion tardia de token rotado rechazada (usuarioId={}, sesionesDescendientesRevocadas={})",
+                    usuario.getIdUsuario(), descendientesRevocadas);
+            throw new ReutilizacionTokenRotadoException();
         }
         SesionUsuario nueva = sesionUsuarioRepository.findById(sesionAnterior.getRenovadaASesionId())
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Sesion revocada o vencida"));
@@ -382,6 +413,26 @@ public java.util.List<Usuario> listarUsuarios() {
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Sesion revocada o vencida");
         }
         return respuestaSesion(usuario, nueva);
+    }
+
+    private int revocarCadenaDescendiente(Long usuarioId, String siguienteSesionId, OffsetDateTime ahoraOffset) {
+        Set<String> visitadas = new HashSet<>();
+        String actualId = siguienteSesionId;
+        int revocadas = 0;
+        while (actualId != null && !actualId.isBlank()
+                && visitadas.size() < MAX_PROFUNDIDAD_CADENA_SESION
+                && visitadas.add(actualId)) {
+            SesionUsuario sesion = sesionUsuarioRepository.findById(actualId).orElse(null);
+            if (sesion == null || !Objects.equals(sesion.getUsuario().getIdUsuario(), usuarioId)) {
+                break;
+            }
+            if (Integer.valueOf(1).equals(sesion.getActiva())) {
+                revocadas += sesionUsuarioRepository.revokeActiveBySesionIdAndUsuarioId(
+                        actualId, usuarioId, ahoraOffset);
+            }
+            actualId = sesion.getRenovadaASesionId();
+        }
+        return revocadas;
     }
 
     private void exigirSesionActualVigente(Usuario usuario, IdentidadSesion actor, Instant instanteAhora) {

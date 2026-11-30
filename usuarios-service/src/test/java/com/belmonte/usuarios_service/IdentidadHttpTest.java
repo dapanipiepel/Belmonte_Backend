@@ -85,11 +85,11 @@ class IdentidadHttpTest {
         assertNotEquals(primero, ultimo);
         assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM invitaciones WHERE token_hash = ? AND persona_id = ?",
                 Integer.class, tokens.hashTokenSHA256(ultimo), persona));
-        mvc.perform(publico("/api/auth/activar", tokenBody(primero, "nueva"))).andExpect(status().isBadRequest());
-        mvc.perform(publico("/api/auth/activar", tokenBody(ultimo, "nueva")))
+        mvc.perform(publico("/api/auth/activar", tokenBody(primero, "ClaveNueva1"))).andExpect(status().isBadRequest());
+        mvc.perform(publico("/api/auth/activar", tokenBody(ultimo, "ClaveNueva1")))
                 .andExpect(status().isOk()).andExpect(header().string("Cache-Control", "no-store"));
-        mvc.perform(publico("/api/auth/activar", tokenBody(ultimo, "otra"))).andExpect(status().isBadRequest());
-        assertNotNull(usuarios.iniciarSesion(email, "nueva").get("accessToken"));
+        mvc.perform(publico("/api/auth/activar", tokenBody(ultimo, "ClaveOtra1"))).andExpect(status().isBadRequest());
+        assertNotNull(usuarios.iniciarSesion(email, "ClaveNueva1").get("accessToken"));
         mvc.perform(post("/api/invitaciones").header("Authorization", admin)
                 .contentType("application/json").content(cuerpo)).andExpect(status().isConflict());
     }
@@ -105,11 +105,11 @@ class IdentidadHttpTest {
         mvc.perform(publico("/api/auth/activar", tokenBody(token, "ñ".repeat(37)))).andExpect(status().isBadRequest());
         doReturn(expiracion).when(reloj).ahora();
         try {
-            mvc.perform(publico("/api/auth/activar", tokenBody(token, "nueva"))).andExpect(status().isBadRequest());
+            mvc.perform(publico("/api/auth/activar", tokenBody(token, "ClaveNueva1"))).andExpect(status().isBadRequest());
         } finally {
             reset(reloj);
         }
-        mvc.perform(publico("/api/auth/activar", tokenBody(token, "nueva"))).andExpect(status().isOk());
+        mvc.perform(publico("/api/auth/activar", tokenBody(token, "ClaveNueva1"))).andExpect(status().isOk());
     }
 
     @Test
@@ -122,12 +122,12 @@ class IdentidadHttpTest {
         String inexistente = mvc.perform(publico("/api/auth/recuperacion", "{\"email\":\"nadie@example.invalid\"}"))
                 .andExpect(status().isAccepted()).andReturn().getResponse().getContentAsString();
         assertEquals(json.readTree(existente), json.readTree(inexistente));
-        mvc.perform(publico("/api/auth/recuperacion/cambiar", tokenBody(token, "nueva")))
+        mvc.perform(publico("/api/auth/recuperacion/cambiar", tokenBody(token, "ClaveNueva1")))
                 .andExpect(status().isOk());
-        mvc.perform(publico("/api/auth/recuperacion/cambiar", tokenBody(token, "nueva")))
+        mvc.perform(publico("/api/auth/recuperacion/cambiar", tokenBody(token, "ClaveNueva1")))
                 .andExpect(status().isBadRequest());
         mvc.perform(post("/api/auth/logout").header("Authorization", solicitante)).andExpect(status().isUnauthorized());
-        assertNotNull(usuarios.iniciarSesion(usuarioEmail, "nueva").get("accessToken"));
+        assertNotNull(usuarios.iniciarSesion(usuarioEmail, "ClaveNueva1").get("accessToken"));
         doThrow(new MailSendException("fallo")).when(mail).send(any(SimpleMailMessage.class));
         mvc.perform(publico("/api/auth/recuperacion", solicitud)).andExpect(status().isAccepted())
                 .andExpect(content().json(existente));
@@ -140,7 +140,7 @@ class IdentidadHttpTest {
         try (var executor = Executors.newFixedThreadPool(2)) {
             var tarea = (java.util.concurrent.Callable<Integer>) () -> {
                 inicio.await();
-                return mvc.perform(publico("/api/auth/activar", tokenBody(token, "nueva")))
+                return mvc.perform(publico("/api/auth/activar", tokenBody(token, "ClaveNueva1")))
                         .andReturn().getResponse().getStatus();
             };
             var primero = executor.submit(tarea);
@@ -167,7 +167,7 @@ class IdentidadHttpTest {
         String cuerpo = "{\"personaId\":" + persona + ",\"rolId\":" + rol + "}";
         String token = invitar(cuerpo);
         jdbc.update("UPDATE personas SET email = ? WHERE id_persona = ?", "otro-" + email, persona);
-        mvc.perform(publico("/api/auth/activar", tokenBody(token, "nueva"))).andExpect(status().isBadRequest());
+        mvc.perform(publico("/api/auth/activar", tokenBody(token, "ClaveNueva1"))).andExpect(status().isBadRequest());
         doThrow(new MailSendException("fallo")).when(mail).send(any(SimpleMailMessage.class));
         mvc.perform(post("/api/invitaciones").header("Authorization", admin)
                 .contentType("application/json").content(cuerpo)).andExpect(status().isServiceUnavailable());
@@ -187,7 +187,7 @@ class IdentidadHttpTest {
         invitar("{\"personaId\":" + otra + ",\"rolId\":" + rol + "}");
         jdbc.update("UPDATE personas SET email = ? WHERE id_persona = ?", "tercero-" + email, otra);
         jdbc.update("UPDATE personas SET email = ? WHERE id_persona = ?", email, persona);
-        mvc.perform(publico("/api/auth/activar", tokenBody(anterior, "nueva"))).andExpect(status().isBadRequest());
+        mvc.perform(publico("/api/auth/activar", tokenBody(anterior, "ClaveNueva1"))).andExpect(status().isBadRequest());
     }
 
     private String invitar(String cuerpo) throws Exception {

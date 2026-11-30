@@ -9,9 +9,15 @@ import com.belmonte.usuarios_service.service.UsuarioService;
 import com.belmonte.usuarios_service.service.RelojBaseDatos;
 import com.belmonte.usuarios_service.security.IdentidadSesion;
 import com.belmonte.usuarios_service.security.InternalApiAuthentication;
+import com.belmonte.usuarios_service.security.LimiteIdentidad;
+import com.belmonte.usuarios_service.security.PoliticaPassword;
+import com.belmonte.usuarios_service.security.TrustedProxyClientIpResolver;
 import io.jsonwebtoken.JwtException;
 import io.swagger.v3.oas.annotations.media.Schema;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.validation.Valid;
 import java.util.List;
+import java.util.Locale;
 import org.springframework.dao.DataAccessException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -43,33 +49,37 @@ public class AuthController {
     private final JwtService jwtService;
     private final InternalApiAuthentication internalApiAuthentication;
     private final RelojBaseDatos reloj;
+    private final LimiteIdentidad limite;
+    private final TrustedProxyClientIpResolver clientIpResolver;
 
     public AuthController(UsuarioService usuarioService,
                           SesionUsuarioRepository sesionRepository,
                           JwtService jwtService,
                           InternalApiAuthentication internalApiAuthentication,
-                          RelojBaseDatos reloj) {
+                          RelojBaseDatos reloj,
+                          LimiteIdentidad limite,
+                          TrustedProxyClientIpResolver clientIpResolver) {
         this.usuarioService = usuarioService;
         this.sesionRepository = sesionRepository;
         this.jwtService = jwtService;
         this.internalApiAuthentication = internalApiAuthentication;
         this.reloj = reloj;
+        this.limite = limite;
+        this.clientIpResolver = clientIpResolver;
     }
 
     @PostMapping("/login")
-    public ResponseEntity<AuthSesionResponse> login(@RequestBody LoginRequest credentials) {
-        String email = credentials != null ? credentials.email() : null;
-        String password = credentials != null ? credentials.password() : null;
-
-        if (email == null || email.isBlank() || password == null || password.isBlank()) {
-            throw new ResponseStatusException(
-                    HttpStatus.BAD_REQUEST,
-                    "Debe ingresar correo y contrasena");
-        }
+    public ResponseEntity<AuthSesionResponse> login(
+            @Valid @RequestBody LoginRequest credentials,
+            HttpServletRequest servletRequest) {
+        String emailNormalizado = credentials.email().trim().toLowerCase(Locale.ROOT);
+        String password = credentials.password();
+        PoliticaPassword.exigirLimiteBytesLogin(password);
+        limite.comprobarLogin(clientIpResolver.resolverIpCliente(servletRequest), emailNormalizado);
 
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.noStore())
-                .body(AuthSesionResponse.from(usuarioService.iniciarSesion(email, password)));
+                .body(AuthSesionResponse.from(usuarioService.iniciarSesion(emailNormalizado, password)));
     }
 
     @PostMapping("/renovar")

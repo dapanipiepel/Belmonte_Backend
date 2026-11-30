@@ -61,9 +61,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
                 Long sessionUserId = session == null ? null : session.getUsuarioId();
                 if (sessionUserId == null && esReintentoRenovacion(request)) {
-                    sessionUserId = sesionRepository.findSesionRenovadaActiva(sessionId,
-                                    reloj.ahora())
-                            .map(SesionUsuarioRepository.SesionRenovada::getUsuarioId)
+                    sessionUserId = sesionRepository.findUsuarioIdDeSesionRotada(sessionId)
                             .orElse(null);
                 }
 
