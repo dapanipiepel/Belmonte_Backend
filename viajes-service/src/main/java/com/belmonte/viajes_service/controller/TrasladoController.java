@@ -98,10 +98,11 @@ public class TrasladoController {
     }
 
     @GetMapping("/operaciones/creacion")
-    public CreacionOperacionTransacciones.Consulta consultarCreacion(
+    public ResponseEntity<CreacionOperacionTransacciones.Consulta> consultarCreacion(
             @RequestParam("clave") String clave,
             @RequestHeader(value = "Authorization", required = false) String authorization) {
-        return creaciones.consultar(clave, usuarioId(authorization));
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                .body(creaciones.consultar(clave, usuarioId(authorization)));
     }
 
     @GetMapping
@@ -200,13 +201,14 @@ public class TrasladoController {
     }
 
     @GetMapping("/operaciones/asignacion")
-    public AsignacionOperacionTransacciones.Consulta consultarAsignacion(
+    public ResponseEntity<AsignacionOperacionTransacciones.Consulta> consultarAsignacion(
             @RequestParam("clave") String clave,
             @RequestHeader(value = "Authorization", required = false) String authorization) {
         if (!hasRole("ADMINISTRADOR")) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Solo administradores pueden consultar");
         }
-        return asignaciones.consultar(clave, usuarioId(authorization));
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                .body(asignaciones.consultar(clave, usuarioId(authorization)));
     }
 
     @PatchMapping("/{id}/ruta")

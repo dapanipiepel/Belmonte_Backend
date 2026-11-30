@@ -8,6 +8,7 @@ import com.belmonte.vehiculos_service.service.EstadoVehiculoIdempotenteService;
 import com.belmonte.vehiculos_service.service.EstadoVehiculoTransacciones;
 import com.belmonte.vehiculos_service.security.IdentidadSesion;
 import jakarta.validation.Valid;
+import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -63,8 +64,9 @@ public class VehiculoController {
     }
 
     @GetMapping("/operaciones/estado")
-    public EstadoVehiculoTransacciones.Consulta consultarOperacion(@RequestParam String clave) {
-        return estados.consultar(clave, identidad().usuarioId());
+    public ResponseEntity<EstadoVehiculoTransacciones.Consulta> consultarOperacion(@RequestParam String clave) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                .body(estados.consultar(clave, identidad().usuarioId()));
     }
 
     private IdentidadSesion identidad() {

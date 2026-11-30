@@ -9,6 +9,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 import static org.mockito.ArgumentMatchers.anyLong;
@@ -179,11 +180,15 @@ class AsignacionAuthenticationTest {
                     .andExpect(status().isConflict());
             mvc.perform(get("/api/traslados/operaciones/creacion").param("clave", clave)
                     .header("Authorization", authorization))
-                    .andExpect(status().isOk()).andExpect(jsonPath("$.estado").value("COMPLETADA"))
+                    .andExpect(status().isOk())
+                    .andExpect(header().string("Cache-Control", "no-store"))
+                    .andExpect(jsonPath("$.estado").value("COMPLETADA"))
                     .andExpect(jsonPath("$.resultado.estado").value("PENDIENTE"));
             mvc.perform(get("/api/traslados/operaciones/creacion").param("clave", clave)
                     .header("Authorization", "Bearer " + token("activa", "SOLICITANTE", 8)))
-                    .andExpect(status().isOk()).andExpect(jsonPath("$.estado").value("NO_DISPONIBLE"));
+                    .andExpect(status().isOk())
+                    .andExpect(header().string("Cache-Control", "no-store"))
+                    .andExpect(jsonPath("$.estado").value("NO_DISPONIBLE"));
         } finally {
             recursosCaidos = false;
         }
@@ -479,7 +484,9 @@ class AsignacionAuthenticationTest {
                 .andExpect(status().isConflict());
         mvc.perform(get("/api/traslados/operaciones/asignacion").param("clave", "repeticion")
                 .header("Authorization", authorization))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.estado").value("COMPLETADA"))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(jsonPath("$.estado").value("COMPLETADA"))
                 .andExpect(jsonPath("$.resultado.estado").value("ASIGNADO"));
         assertEquals(3, jdbc.queryForObject(
                 "SELECT COUNT(*) FROM historial_estados WHERE traslado_id = ?", Integer.class, id));

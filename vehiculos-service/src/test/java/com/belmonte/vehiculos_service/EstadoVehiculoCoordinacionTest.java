@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -116,10 +117,12 @@ class EstadoVehiculoCoordinacionTest {
         mvc.perform(change(token(8L, "ADMINISTRADOR"), "estado-original", false)).andExpect(status().isConflict());
         mvc.perform(get("/api/vehiculos/operaciones/estado").param("clave", "estado-original")
                 .header("Authorization", admin)).andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control", "no-store"))
                 .andExpect(jsonPath("$.estado").value("COMPLETADA"))
                 .andExpect(jsonPath("$.resultado.activo").value(false));
         mvc.perform(get("/api/vehiculos/operaciones/estado").param("clave", "estado-original")
                 .header("Authorization", token(8L, "ADMINISTRADOR"))).andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control", "no-store"))
                 .andExpect(jsonPath("$.estado").value("NO_DISPONIBLE"));
         mvc.perform(get("/api/vehiculos/operaciones/estado").param("clave", "estado-original")
                 .header("Authorization", token(7L, "CONDUCTOR"))).andExpect(status().isForbidden());
