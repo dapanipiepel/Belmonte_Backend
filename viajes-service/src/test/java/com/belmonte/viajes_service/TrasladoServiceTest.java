@@ -42,11 +42,12 @@ class TrasladoServiceTest {
                 traslados, ubicaciones, estados, historial,
                 mock(BarreraRecursoRepository.class));
 
+        OffsetDateTime inicio = OffsetDateTime.now().plusDays(1);
         TrasladoRequest request = new TrasladoRequest(
                 new UbicacionRequest(1L, "Origen", null, null),
                 new UbicacionRequest(2L, "Destino", null, null),
-                OffsetDateTime.parse("2026-12-01T10:00:00-03:00"),
-                OffsetDateTime.parse("2026-12-01T09:00:00-03:00"),
+                inicio,
+                inicio.minusHours(1),
                 null,
                 Set.of(101L));
 
@@ -54,6 +55,35 @@ class TrasladoServiceTest {
                 ResponseStatusException.class,
                 () -> service.crear(request, 1L));
         assertEquals(400, error.getStatusCode().value());
+        assertEquals("El termino debe ser posterior al inicio", error.getReason());
+    }
+
+    @Test
+    void rejectsPastAndCurrentTravelDate() {
+        TrasladoRepository traslados = mock(TrasladoRepository.class);
+        UbicacionRepository ubicaciones = mock(UbicacionRepository.class);
+        EstadoTrasladoRepository estados = mock(EstadoTrasladoRepository.class);
+        HistorialEstadoRepository historial = mock(HistorialEstadoRepository.class);
+        TrasladoService service = new TrasladoService(
+                traslados, ubicaciones, estados, historial,
+                mock(BarreraRecursoRepository.class));
+
+        OffsetDateTime ahora = OffsetDateTime.now();
+        for (OffsetDateTime fecha : Set.of(ahora.minusSeconds(1), ahora)) {
+            TrasladoRequest request = new TrasladoRequest(
+                    new UbicacionRequest(1L, "Origen", null, null),
+                    new UbicacionRequest(2L, "Destino", null, null),
+                    fecha,
+                    fecha.plusHours(1),
+                    null,
+                    Set.of(101L));
+
+            ResponseStatusException error = assertThrows(
+                    ResponseStatusException.class,
+                    () -> service.crear(request, 1L));
+            assertEquals(400, error.getStatusCode().value());
+            assertEquals("La fecha del viaje debe ser futura", error.getReason());
+        }
     }
 
     @Test
@@ -66,14 +96,15 @@ class TrasladoServiceTest {
                 traslados, ubicaciones, estados, historial,
                 mock(BarreraRecursoRepository.class));
 
+        OffsetDateTime inicio = OffsetDateTime.now().plusDays(1);
         TrasladoRequest request = new TrasladoRequest(
                 new UbicacionRequest(
                         1L, "Origen",
                         java.math.BigDecimal.valueOf(-33.4),
                         null),
                 new UbicacionRequest(2L, "Destino", null, null),
-                OffsetDateTime.parse("2026-12-01T10:00:00-03:00"),
-                OffsetDateTime.parse("2026-12-01T11:00:00-03:00"),
+                inicio,
+                inicio.plusHours(1),
                 null,
                 Set.of(101L));
 
@@ -105,11 +136,12 @@ class TrasladoServiceTest {
                 traslados, ubicaciones, estados, historial,
                 mock(BarreraRecursoRepository.class));
 
+        OffsetDateTime inicio = OffsetDateTime.now().plusDays(1);
         TrasladoRequest request = new TrasladoRequest(
                 new UbicacionRequest(1L, "Origen", null, null),
                 new UbicacionRequest(2L, "Destino", null, null),
-                OffsetDateTime.parse("2026-12-01T10:00:00-03:00"),
-                OffsetDateTime.parse("2026-12-01T11:00:00-03:00"),
+                inicio,
+                inicio.plusHours(1),
                 null,
                 Set.of(101L));
 

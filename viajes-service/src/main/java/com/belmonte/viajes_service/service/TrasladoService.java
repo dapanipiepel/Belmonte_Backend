@@ -54,6 +54,10 @@ public class TrasladoService {
     public Traslado crear(TrasladoRequest request, Long solicitanteId) {
         validarHorario(request.fechaHoraViaje(),
                 request.fechaHoraTerminoEstimado());
+        if (!request.fechaHoraViaje().isAfter(OffsetDateTime.now())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "La fecha del viaje debe ser futura");
+        }
         validarCoordenadas(request.origen());
         validarCoordenadas(request.destino());
 

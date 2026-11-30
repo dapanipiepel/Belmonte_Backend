@@ -136,13 +136,7 @@ class AsignacionAuthenticationTest {
                         .header("Authorization", authorization)
                         .header("Idempotency-Key", "crear-inicial")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("""
-                                {"origen":{"comunaId":1,"direccion":"Origen"},
-                                 "destino":{"comunaId":2,"direccion":"Destino"},
-                                 "fechaHoraViaje":"2026-12-01T10:00:00-03:00",
-                                 "fechaHoraTerminoEstimado":"2026-12-01T11:00:00-03:00",
-                                 "pasajeroIds":[101]}
-                                """))
+                        .content(creacionBody(1, 2)))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.estado").value("PENDIENTE"))
                 .andReturn().getResponse().getContentAsString();
@@ -230,7 +224,8 @@ class AsignacionAuthenticationTest {
         mvc.perform(creacion(incierta, authorization, creacionBody(1, 2)))
                 .andExpect(status().isServiceUnavailable());
         assertEquals(consultasAlReintentar, consultasComuna.get());
-        String invalida = creacionBody(1, 2).replace("2026-12-01T11:00:00-03:00", "2026-12-01T09:00:00-03:00");
+        String invalida = creacionBody(
+                1, 2, fechaHoraFutura(10, 0, 0), fechaHoraFutura(9, 0, 0));
         String claveInvalida = UUID.randomUUID().toString();
         String rechazo = mvc.perform(creacion(claveInvalida, authorization, invalida)).andExpect(status().isBadRequest())
                 .andReturn().getResponse().getContentAsString();
@@ -242,6 +237,17 @@ class AsignacionAuthenticationTest {
         assertEquals(1, consultasComuna.get() - consultasAntes);
         assertThrows(IllegalTransactionStateException.class, () -> new TransactionTemplate(transactionManager)
                 .executeWithoutResult(status -> creaciones.crear("clave", 7L, "activa", null, null)));
+    }
+
+    @Test
+    void pastAndCurrentDepartureDatesReturnHttp400() throws Exception {
+        String authorization = "Bearer " + token("activa", "ADMINISTRADOR");
+        OffsetDateTime ahora = OffsetDateTime.now();
+        for (OffsetDateTime inicio : List.of(ahora.minusMinutes(1), ahora)) {
+            mvc.perform(creacion(UUID.randomUUID().toString(), authorization,
+                            creacionBody(1, 2, inicio, inicio.plusHours(1))))
+                    .andExpect(status().isBadRequest());
+        }
     }
 
     @Test
@@ -305,12 +311,23 @@ class AsignacionAuthenticationTest {
     }
 
     private String creacionBody(long origen, long destino) {
+        OffsetDateTime inicio = fechaHoraFutura(10, 0, 0);
+        return creacionBody(origen, destino, inicio, inicio.plusHours(1));
+    }
+
+    private String creacionBody(long origen, long destino,
+                                OffsetDateTime inicio, OffsetDateTime termino) {
         return """
                 {"origen":{"comunaId":%d,"direccion":"Origen"},
                  "destino":{"comunaId":%d,"direccion":"Destino"},
-                 "fechaHoraViaje":"2026-12-01T10:00:00-03:00",
-                 "fechaHoraTerminoEstimado":"2026-12-01T11:00:00-03:00","pasajeroIds":[101]}
-                """.formatted(origen, destino);
+                 "fechaHoraViaje":"%s",
+                 "fechaHoraTerminoEstimado":"%s","pasajeroIds":[101]}
+                """.formatted(origen, destino, inicio, termino);
+    }
+
+    private OffsetDateTime fechaHoraFutura(int hora, int minuto, int segundo) {
+        return OffsetDateTime.now().plusDays(1)
+                .withHour(hora).withMinute(minuto).withSecond(segundo).withNano(0);
     }
 
     private org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder creacion(
@@ -652,8 +669,10 @@ class AsignacionAuthenticationTest {
     void enforcesOneMinuteSeparationAndAllowsNonOverlappingBookings() throws Exception {
         String authorization = "Bearer " + token("activa", "ADMINISTRADOR");
         long first = createTrip();
-        long tooClose = createTrip("2026-12-01T11:00:59-03:00", "2026-12-01T12:00:00-03:00");
-        long separated = createTrip("2026-12-01T11:01:00-03:00", "2026-12-01T12:00:00-03:00");
+        long tooClose = createTrip(fechaHoraFutura(11, 0, 59).toString(),
+                fechaHoraFutura(12, 0, 0).toString());
+        long separated = createTrip(fechaHoraFutura(11, 1, 0).toString(),
+                fechaHoraFutura(12, 0, 0).toString());
         long driverConflict = createTrip();
         long vehicleConflict = createTrip();
         mvc.perform(assignment(first, "separacion-a", authorization, 109, 209)).andExpect(status().isOk());
@@ -670,7 +689,8 @@ class AsignacionAuthenticationTest {
         String admin = "Bearer " + token("activa", "ADMINISTRADOR");
         String conductor = "Bearer " + token("activa", "CONDUCTOR", 110L);
         long first = createTrip();
-        long second = createTrip("2026-12-01T12:00:00-03:00", "2026-12-01T13:00:00-03:00");
+        long second = createTrip(fechaHoraFutura(12, 0, 0).toString(),
+                fechaHoraFutura(13, 0, 0).toString());
         mvc.perform(assignment(first, "inicio-a", admin, 110, 210)).andExpect(status().isOk());
         mvc.perform(assignment(second, "inicio-b", admin, 110, 210)).andExpect(status().isOk());
         mvc.perform(patch("/api/traslados/{id}/estado", first).header("Authorization", conductor)
@@ -1218,7 +1238,8 @@ class AsignacionAuthenticationTest {
                 {870004, 990011, 404}, {870005, 990012, 409}, {870006, 990013, 409}
         };
         for (int[] test : cases) {
-            long id = createTrip("2026-12-01T10:00:00-03:00", "2026-12-01T11:00:00-03:00", "101,102");
+            OffsetDateTime inicio = fechaHoraFutura(10, 0, 0);
+            long id = createTrip(inicio.toString(), inicio.plusHours(1).toString(), "101,102");
             String key = "rechazo-remoto-" + test[0] + "-" + test[1];
             var first = mvc.perform(assignment(id, key, auth, test[0], test[1]))
                     .andExpect(status().is(test[2])).andReturn().getResponse().getContentAsString();
@@ -1559,7 +1580,8 @@ class AsignacionAuthenticationTest {
     }
 
     private long createTrip() throws Exception {
-        return createTrip("2026-12-01T10:00:00-03:00", "2026-12-01T11:00:00-03:00");
+        OffsetDateTime inicio = fechaHoraFutura(10, 0, 0);
+        return createTrip(inicio.toString(), inicio.plusHours(1).toString());
     }
 
     private long createTrip(String inicio, String fin) throws Exception {

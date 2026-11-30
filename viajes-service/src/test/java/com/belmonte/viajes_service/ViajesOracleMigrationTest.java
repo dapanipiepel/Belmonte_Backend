@@ -152,11 +152,12 @@ class ViajesOracleMigrationTest {
         var json = context.getBean(tools.jackson.databind.ObjectMapper.class);
         var jdbc = context.getBean(JdbcTemplate.class);
         var expira = OffsetDateTime.now().plusMinutes(10);
+        var inicio = OffsetDateTime.now().plusDays(1);
         var createRequest = new TrasladoRequest(
                 new UbicacionRequest(1L, "Origen edicion", null, null),
                 new UbicacionRequest(2L, "Destino edicion", null, null),
-                OffsetDateTime.parse("2026-12-02T10:00:00-03:00"),
-                OffsetDateTime.parse("2026-12-02T11:00:00-03:00"),
+                inicio,
+                inicio.plusHours(1),
                 "LA100",
                 Set.of(11L));
         long id = json.readTree(creations.crear(
@@ -191,10 +192,11 @@ class ViajesOracleMigrationTest {
         var changes = context.getBean(CambioTrasladoIdempotenteService.class);
         var json = context.getBean(tools.jackson.databind.ObjectMapper.class);
         var jdbc = context.getBean(JdbcTemplate.class);
+        var inicio = OffsetDateTime.now().plusDays(1);
         var request = new TrasladoRequest(new UbicacionRequest(1L, "Origen", null, null),
                 new UbicacionRequest(2L, "Destino", null, null),
-                OffsetDateTime.parse("2026-12-01T10:00:00-03:00"),
-                OffsetDateTime.parse("2026-12-01T11:00:00-03:00"), null, Set.of(11L));
+                inicio,
+                inicio.plusHours(1), null, Set.of(11L));
         long id = json.readTree(creations.crear(UUID.randomUUID().toString(), 7L, "activa",
                 OffsetDateTime.now().plusMinutes(10), request).cuerpo()).get("id").asLong();
         assertEquals(200, assignments.asignar(UUID.randomUUID().toString(), 7L, "activa", id,
@@ -234,10 +236,11 @@ class ViajesOracleMigrationTest {
         var jdbc = context.getBean(JdbcTemplate.class);
         int antes = jdbc.queryForObject("SELECT COUNT(*) FROM traslados", Integer.class);
         String clave = UUID.randomUUID().toString();
+        var inicioViaje = OffsetDateTime.now().plusDays(1);
         var request = new TrasladoRequest(new UbicacionRequest(1L, "Origen", null, null),
                 new UbicacionRequest(2L, "Destino", null, null),
-                OffsetDateTime.parse("2026-12-01T10:00:00-03:00"),
-                OffsetDateTime.parse("2026-12-01T11:00:00-03:00"), null, Set.of(11L));
+                inicioViaje,
+                inicioViaje.plusHours(1), null, Set.of(11L));
         var expira = OffsetDateTime.now().plusMinutes(10);
         var inicio = new CountDownLatch(1);
         try (var executor = Executors.newFixedThreadPool(2)) {

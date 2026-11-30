@@ -82,6 +82,8 @@ public class SecurityConfig {
                                 "/actuator/metrics",
                                 "/actuator/metrics/**").hasRole("ADMINISTRADOR")
                         .requestMatchers("/actuator/**").denyAll()
+                        .requestMatchers(HttpMethod.GET, "/api/conductores", "/api/conductores/**")
+                            .hasRole("ADMINISTRADOR")
                         .requestMatchers(HttpMethod.POST, "/api/auth/login").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/auth/activar",
                                 "/api/auth/recuperacion", "/api/auth/recuperacion/cambiar").permitAll()

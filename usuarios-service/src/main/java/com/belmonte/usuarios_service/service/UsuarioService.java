@@ -1,6 +1,7 @@
 
 package com.belmonte.usuarios_service.service;
 
+import com.belmonte.usuarios_service.dto.ConductorResumenResponse;
 import com.belmonte.usuarios_service.model.Persona;
 import com.belmonte.usuarios_service.model.Rol;
 import com.belmonte.usuarios_service.model.Usuario;
@@ -157,6 +158,10 @@ public java.util.List<Usuario> listarUsuarios() {
     return usuarioRepository.findAll();
 }
 
+    @Transactional(readOnly = true)
+    public List<ConductorResumenResponse> listarConductoresActivos() {
+        return usuarioRepository.findConductoresActivos();
+    }
 
     @Transactional
     public Map<String, Object> iniciarSesion(String email, String password) {
