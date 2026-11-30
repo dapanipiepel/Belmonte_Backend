@@ -56,6 +56,7 @@ public class SecurityConfig {
                         .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
                         .requestMatchers(HttpMethod.PUT, "/internal/barreras/*").permitAll()
                         .requestMatchers(HttpMethod.POST, "/internal/barreras/*/cerrar").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/traslados/qr/keys").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/traslados")
                             .hasAnyRole("ADMINISTRADOR", "SOLICITANTE")
                         .requestMatchers("/api/traslados/**").authenticated()

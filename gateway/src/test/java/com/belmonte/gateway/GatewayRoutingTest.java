@@ -59,6 +59,7 @@ class GatewayRoutingTest {
         assertResponse("/api/vehiculos/catalogos/tipos", 200, "vehiculos:/api/vehiculos/catalogos/tipos");
         assertResponse("/api/traslados", 200, "viajes:/api/traslados");
         assertResponse("/api/traslados/42", 200, "viajes:/api/traslados/42");
+        assertResponse("/api/traslados/qr/keys", 200, "viajes:/api/traslados/qr/keys");
         assertResponse("/api/vehiculos/failure", 503, "vehiculos:/api/vehiculos/failure");
         assertEquals(404, send("/api/unknown").statusCode());
         assertEquals(404, send("/api/auth/sessions/activa/validate").statusCode());
@@ -129,6 +130,33 @@ class GatewayRoutingTest {
         assertResponse("/api/auth/sesiones", 200, "usuarios:/api/auth/sesiones");
         assertResponse("/api/auth/sesiones/test-id", 200, "usuarios:/api/auth/sesiones/test-id");
         assertEquals(404, send("/api/auth/sessions/activa/validate").statusCode());
+    }
+
+    @Test
+    void routesTrasladoQrEndpoints() throws Exception {
+        assertResponse("/api/traslados/qr/keys", 200, "viajes:/api/traslados/qr/keys");
+
+        HttpRequest emitir = HttpRequest.newBuilder(
+                URI.create("http://127.0.0.1:" + port + "/api/traslados/42/qr"))
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.noBody())
+                .build();
+        HttpResponse<String> emitirResponse = HttpClient.newHttpClient()
+                .send(emitir, HttpResponse.BodyHandlers.ofString());
+        assertEquals(200, emitirResponse.statusCode());
+        assertEquals("viajes:POST:/api/traslados/42/qr:application/json:", emitirResponse.body());
+
+        String verifyBody = "{\"qrToken\":\"eyJhbGciOiJFUzI1NiJ9.e30.sig\"}";
+        HttpRequest verificar = HttpRequest.newBuilder(
+                URI.create("http://127.0.0.1:" + port + "/api/traslados/42/qr/verificar"))
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(verifyBody))
+                .build();
+        HttpResponse<String> verificarResponse = HttpClient.newHttpClient()
+                .send(verificar, HttpResponse.BodyHandlers.ofString());
+        assertEquals(200, verificarResponse.statusCode());
+        assertEquals("viajes:POST:/api/traslados/42/qr/verificar:application/json:" + verifyBody,
+                verificarResponse.body());
     }
 
     @Test
