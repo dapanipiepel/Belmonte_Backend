@@ -5,38 +5,32 @@ import java.util.List;
 import com.belmonte.vehiculos_service.model.MarcaVehiculo;
 import com.belmonte.vehiculos_service.model.ModeloVehiculo;
 import com.belmonte.vehiculos_service.model.TipoVehiculo;
-import com.belmonte.vehiculos_service.repository.MarcaVehiculoRepository;
-import com.belmonte.vehiculos_service.repository.ModeloVehiculoRepository;
-import com.belmonte.vehiculos_service.repository.TipoVehiculoRepository;
+import com.belmonte.vehiculos_service.service.CatalogoVehiculosService;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
-import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.Size;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.CrossOrigin;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.ResponseStatus;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
-import org.springframework.web.server.ResponseStatusException;
 
 @RestController
 @RequestMapping("/api/vehiculos/catalogos")
+@CrossOrigin(origins = "*")
 public class CatalogoVehiculosController {
-    private final TipoVehiculoRepository tipos;
-    private final MarcaVehiculoRepository marcas;
-    private final ModeloVehiculoRepository modelos;
+    private final CatalogoVehiculosService catalogos;
 
-    public CatalogoVehiculosController(TipoVehiculoRepository tipos, MarcaVehiculoRepository marcas,
-                                       ModeloVehiculoRepository modelos) {
-        this.tipos = tipos;
-        this.marcas = marcas;
-        this.modelos = modelos;
+    public CatalogoVehiculosController(CatalogoVehiculosService catalogos) {
+        this.catalogos = catalogos;
     }
 
-    public record TipoRequest(@NotBlank @Size(max = 20) String codigo,
+    public record TipoRequest(@Size(max = 20) String codigo,
                               @NotBlank @Size(max = 100) String descripcion) {}
     public record TipoResponse(Long id, String codigo, String descripcion) {
         static TipoResponse from(TipoVehiculo tipo) {
@@ -45,9 +39,13 @@ public class CatalogoVehiculosController {
     }
     public record MarcaRequest(@NotBlank @Size(max = 50) String nombre) {}
     public record MarcaResponse(Long id, String nombre) {
-        static MarcaResponse from(MarcaVehiculo marca) { return new MarcaResponse(marca.getId(), marca.getNombre()); }
+        static MarcaResponse from(MarcaVehiculo marca) {
+            return new MarcaResponse(marca.getId(), marca.getNombre());
+        }
     }
-    public record ModeloRequest(@NotNull @Positive Long marcaId, @NotBlank @Size(max = 50) String nombre) {}
+    public record ModeloRequest(@Positive Long marcaId,
+                                @Size(max = 50) String marca,
+                                @NotBlank @Size(max = 50) String nombre) {}
     public record ModeloResponse(Long id, Long marcaId, String nombre) {
         static ModeloResponse from(ModeloVehiculo modelo) {
             return new ModeloResponse(modelo.getId(), modelo.getMarca().getId(), modelo.getNombre());
@@ -56,36 +54,37 @@ public class CatalogoVehiculosController {
 
     @GetMapping("/tipos")
     public List<TipoResponse> listarTipos() {
-        return tipos.findAll().stream().map(TipoResponse::from).toList();
+        return catalogos.listarTipos().stream().map(TipoResponse::from).toList();
     }
 
     @PostMapping("/tipos")
-    @ResponseStatus(HttpStatus.CREATED)
-    public TipoResponse crearTipo(@Valid @RequestBody TipoRequest request) {
-        return TipoResponse.from(tipos.saveAndFlush(new TipoVehiculo(request.codigo(), request.descripcion())));
+    public ResponseEntity<TipoResponse> crearTipo(@Valid @RequestBody TipoRequest request) {
+        var resultado = catalogos.obtenerOCrearTipo(request.codigo(), request.descripcion());
+        return ResponseEntity.status(resultado.creado() ? HttpStatus.CREATED : HttpStatus.OK)
+                .body(TipoResponse.from(resultado.entidad()));
     }
 
     @GetMapping("/marcas")
     public List<MarcaResponse> listarMarcas() {
-        return marcas.findAll().stream().map(MarcaResponse::from).toList();
+        return catalogos.listarMarcas().stream().map(MarcaResponse::from).toList();
     }
 
     @PostMapping("/marcas")
-    @ResponseStatus(HttpStatus.CREATED)
-    public MarcaResponse crearMarca(@Valid @RequestBody MarcaRequest request) {
-        return MarcaResponse.from(marcas.saveAndFlush(new MarcaVehiculo(request.nombre())));
+    public ResponseEntity<MarcaResponse> crearMarca(@Valid @RequestBody MarcaRequest request) {
+        var resultado = catalogos.obtenerOCrearMarca(request.nombre());
+        return ResponseEntity.status(resultado.creado() ? HttpStatus.CREATED : HttpStatus.OK)
+                .body(MarcaResponse.from(resultado.entidad()));
     }
 
     @GetMapping("/modelos")
-    public List<ModeloResponse> listarModelos() {
-        return modelos.findAll().stream().map(ModeloResponse::from).toList();
+    public List<ModeloResponse> listarModelos(@RequestParam(required = false) Long marcaId) {
+        return catalogos.listarModelos(marcaId).stream().map(ModeloResponse::from).toList();
     }
 
     @PostMapping("/modelos")
-    @ResponseStatus(HttpStatus.CREATED)
-    public ModeloResponse crearModelo(@Valid @RequestBody ModeloRequest request) {
-        MarcaVehiculo marca = marcas.findById(request.marcaId())
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Marca no encontrada"));
-        return ModeloResponse.from(modelos.saveAndFlush(new ModeloVehiculo(marca, request.nombre())));
+    public ResponseEntity<ModeloResponse> crearModelo(@Valid @RequestBody ModeloRequest request) {
+        var resultado = catalogos.obtenerOCrearModelo(request.marcaId(), request.marca(), request.nombre());
+        return ResponseEntity.status(resultado.creado() ? HttpStatus.CREATED : HttpStatus.OK)
+                .body(ModeloResponse.from(resultado.entidad()));
     }
 }

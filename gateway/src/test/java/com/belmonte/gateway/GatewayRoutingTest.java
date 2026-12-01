@@ -58,6 +58,8 @@ class GatewayRoutingTest {
         }
         assertResponse("/api/vehiculos", 200, "vehiculos:/api/vehiculos");
         assertResponse("/api/vehiculos/catalogos/tipos", 200, "vehiculos:/api/vehiculos/catalogos/tipos");
+        assertResponse("/api/vehiculos/catalogos/marcas", 200, "vehiculos:/api/vehiculos/catalogos/marcas");
+        assertResponse("/api/vehiculos/catalogos/modelos", 200, "vehiculos:/api/vehiculos/catalogos/modelos");
         assertResponse("/api/traslados", 200, "viajes:/api/traslados");
         assertResponse("/api/traslados/42", 200, "viajes:/api/traslados/42");
         assertResponse("/api/traslados/qr/keys", 200, "viajes:/api/traslados/qr/keys");

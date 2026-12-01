@@ -112,7 +112,7 @@ class VehiculosOracleMigrationTest {
                 assertEquals(0, context.getBean(VehiculoRepository.class).count());
                 Flyway flyway = Flyway.configure().dataSource(url, username, password).load();
                 assertEquals(0, flyway.migrate().migrationsExecuted);
-                assertEquals("4", flyway.info().current().getVersion().getVersion());
+                assertEquals("5", flyway.info().current().getVersion().getVersion());
                 assertTrue(flyway.validateWithResult().validationSuccessful);
                 verifyConstraintsAndRepository(url, username, password, context);
                 verifyCoordinatedState(context, cierreNoDisponible);
