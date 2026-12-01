@@ -1,6 +1,7 @@
 package com.belmonte.viajes_service.service;
 
 import com.belmonte.viajes_service.dto.AsignacionRequest;
+import com.belmonte.viajes_service.dto.UbicacionRequest;
 import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -8,6 +9,7 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Set;
 import org.slf4j.Logger;
@@ -77,6 +79,43 @@ public class ValidacionRecursosClient {
         validarId(comuna, "idComuna", id);
     }
 
+    public Long resolverComuna(UbicacionRequest ubicacion) {
+        if (ubicacion == null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Ubicacion requerida");
+        }
+        if (ubicacion.comunaId() != null) {
+            validarComuna(ubicacion.comunaId());
+            return ubicacion.comunaId();
+        }
+        String nombre = ubicacion.comuna() == null ? null : ubicacion.comuna().trim();
+        if (nombre == null || nombre.isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Debe indicar comunaId o comuna");
+        }
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("nombreComuna", nombre);
+        if (ubicacion.regionId() != null) {
+            payload.put("regionId", ubicacion.regionId());
+        }
+        if (ubicacion.region() != null && !ubicacion.region().isBlank()) {
+            payload.put("nombreRegion", ubicacion.region().trim());
+        }
+        if (ubicacion.pais() != null && !ubicacion.pais().isBlank()) {
+            payload.put("nombrePais", ubicacion.pais().trim());
+        }
+        HttpRequest request = HttpRequest.newBuilder(URI.create(usuariosUri + "/internal/comunas/resolver"))
+                .timeout(Duration.ofSeconds(3))
+                .header("X-Belmonte-Internal-Secret", secret)
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(json.writeValueAsString(payload)))
+                .build();
+        JsonNode comuna = consultar(request, "Comuna");
+        JsonNode id = comuna.get("idComuna");
+        if (id == null || !id.isIntegralNumber() || !id.canConvertToLong() || id.longValue() <= 0) {
+            throw respuestaInvalida("idComuna");
+        }
+        return id.longValue();
+    }
+
     public void validarPasajeros(Set<Long> ids) {
         HttpRequest request = HttpRequest.newBuilder(URI.create(usuariosUri + "/internal/pasajeros/validar"))
                 .timeout(Duration.ofSeconds(3))
@@ -143,6 +182,9 @@ public class ValidacionRecursosClient {
             Thread.currentThread().interrupt();
             log.warn("Se interrumpio la consulta de {}", recurso);
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Servicio de " + recurso + " no disponible");
+        }
+        if (response.statusCode() == 400) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, recurso + " invalido");
         }
         if (response.statusCode() == 404) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, recurso + " no encontrado");

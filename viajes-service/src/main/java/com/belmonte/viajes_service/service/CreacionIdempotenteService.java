@@ -56,17 +56,29 @@ public class CreacionIdempotenteService {
             return transacciones.rechazar(clave, actor, hash, 400,
                     "Un traslado admite hasta 50 pasajeros");
         }
+        TrasladoRequest resuelto;
         try {
-            recursos.validarComunas(request.origen().comunaId(), request.destino().comunaId());
+            Long origenComunaId = recursos.resolverComuna(request.origen());
+            Long destinoComunaId = mismaComunaPorId(request.origen(), request.destino())
+                    ? origenComunaId
+                    : recursos.resolverComuna(request.destino());
             recursos.validarPasajeros(request.pasajeroIds());
+            resuelto = new TrasladoRequest(
+                    request.origen().conComunaId(origenComunaId),
+                    request.destino().conComunaId(destinoComunaId),
+                    request.fechaHoraViaje(),
+                    request.fechaHoraTerminoEstimado(),
+                    request.numeroVuelo(),
+                    request.pasajeroIds());
         } catch (ResponseStatusException exception) {
-            if (exception.getStatusCode().value() != 404) {
+            int status = exception.getStatusCode().value();
+            if (status != 404 && status != 400) {
                 throw exception;
             }
-            return transacciones.rechazar(clave, actor, hash, 404, exception.getReason());
+            return transacciones.rechazar(clave, actor, hash, status, exception.getReason());
         }
         try {
-            return transacciones.procesar(clave, actor, hash, request);
+            return transacciones.procesar(clave, actor, hash, resuelto);
         } catch (ResponseStatusException exception) {
             if (!exception.getStatusCode().is4xxClientError()) {
                 throw exception;
@@ -74,6 +86,10 @@ public class CreacionIdempotenteService {
             return transacciones.rechazar(clave, actor, hash,
                     exception.getStatusCode().value(), exception.getReason());
         }
+    }
+
+    private boolean mismaComunaPorId(UbicacionRequest origen, UbicacionRequest destino) {
+        return origen.comunaId() != null && origen.comunaId().equals(destino.comunaId());
     }
 
     public CreacionOperacionTransacciones.Consulta consultar(String clave, Long actor) {

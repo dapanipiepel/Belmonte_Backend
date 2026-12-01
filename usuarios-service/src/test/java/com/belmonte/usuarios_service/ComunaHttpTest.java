@@ -78,6 +78,60 @@ class ComunaHttpTest {
                 .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(0));
     }
 
+    @Test
+    void creaYResuelveComunaAutomaticamenteEnBaseVaciaYEvitaDuplicados() throws Exception {
+        String token = iniciarSesion();
+
+        String creadaJson = mvc.perform(post("/api/comunas")
+                        .header("Authorization", "Bearer " + token)
+                        .contentType("application/json")
+                        .content("{\"nombreComuna\":\"  Las   Condes \"}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.nombreComuna").value("Las Condes"))
+                .andExpect(jsonPath("$.nombreRegion").value("General"))
+                .andReturn().getResponse().getContentAsString();
+        Long idLasCondes = json.readTree(creadaJson).get("idComuna").asLong();
+
+        mvc.perform(post("/api/comunas")
+                        .header("Authorization", "Bearer " + token)
+                        .contentType("application/json")
+                        .content("{\"comuna\":\"las condes\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.idComuna").value(idLasCondes));
+
+        mvc.perform(get("/api/comunas").header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].idComuna").value(idLasCondes));
+
+        mvc.perform(post("/internal/comunas/resolver")
+                        .contentType("application/json")
+                        .content("{\"nombreComuna\":\"Providencia\"}"))
+                .andExpect(status().isForbidden());
+
+        String resueltaJson = mvc.perform(post("/internal/comunas/resolver")
+                        .header("X-Belmonte-Internal-Secret", "test-internal-api-secret-minimum-32-bytes")
+                        .contentType("application/json")
+                        .content("{\"nombreComuna\":\"  Providencia \",\"nombreRegion\":\"Metropolitana\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.nombreComuna").value("Providencia"))
+                .andExpect(jsonPath("$.nombreRegion").value("Metropolitana"))
+                .andReturn().getResponse().getContentAsString();
+        Long idProvidencia = json.readTree(resueltaJson).get("idComuna").asLong();
+
+        mvc.perform(post("/internal/comunas/resolver")
+                        .header("X-Belmonte-Internal-Secret", "test-internal-api-secret-minimum-32-bytes")
+                        .contentType("application/json")
+                        .content("{\"nombreComuna\":\"PROVIDENCIA\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.idComuna").value(idProvidencia))
+                .andExpect(jsonPath("$.nombreRegion").value("Metropolitana"));
+
+        mvc.perform(get("/api/comunas").header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(2));
+    }
+
     private String iniciarSesion() throws Exception {
         String suffix = java.util.UUID.randomUUID().toString().substring(0, 8);
         jdbc.update("INSERT INTO paises (nombre_pais) VALUES (?)", "Pais " + suffix);

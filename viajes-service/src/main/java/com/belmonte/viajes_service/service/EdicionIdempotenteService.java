@@ -55,35 +55,46 @@ public class EdicionIdempotenteService {
             return preparacion.resultado();
         }
 
-        if (preparacion.origenAnterior() != null
-                && !preparacion.origenAnterior().equals(request.origen().comunaId())) {
+        Long origenComunaId = request.origen().comunaId();
+        if (origenComunaId == null
+                || (preparacion.origenAnterior() != null && !preparacion.origenAnterior().equals(origenComunaId))) {
             try {
-                recursos.validarComuna(request.origen().comunaId());
+                origenComunaId = recursos.resolverComuna(request.origen());
             } catch (ResponseStatusException exception) {
-                if (exception.getStatusCode().value() == HttpStatus.NOT_FOUND.value()) {
+                int status = exception.getStatusCode().value();
+                if (status == HttpStatus.NOT_FOUND.value() || status == HttpStatus.BAD_REQUEST.value()) {
                     return transacciones.rechazar(
                             clave, actorId, trasladoId, request, hash,
-                            HttpStatus.NOT_FOUND.value(),
+                            status,
                             exception.getReason());
                 }
                 throw exception;
             }
         }
-        if (preparacion.destinoAnterior() != null
-                && !preparacion.destinoAnterior().equals(request.destino().comunaId())) {
+        Long destinoComunaId = request.destino().comunaId();
+        if (destinoComunaId == null
+                || (preparacion.destinoAnterior() != null && !preparacion.destinoAnterior().equals(destinoComunaId))) {
             try {
-                recursos.validarComuna(request.destino().comunaId());
+                destinoComunaId = recursos.resolverComuna(request.destino());
             } catch (ResponseStatusException exception) {
-                if (exception.getStatusCode().value() == HttpStatus.NOT_FOUND.value()) {
+                int status = exception.getStatusCode().value();
+                if (status == HttpStatus.NOT_FOUND.value() || status == HttpStatus.BAD_REQUEST.value()) {
                     return transacciones.rechazar(
                             clave, actorId, trasladoId, request, hash,
-                            HttpStatus.NOT_FOUND.value(),
+                            status,
                             exception.getReason());
                 }
                 throw exception;
             }
         }
-        return transacciones.procesar(clave, actorId, trasladoId, request, hash);
+        EditarTrasladoRequest resuelto = new EditarTrasladoRequest(
+                request.origen().conComunaId(origenComunaId),
+                request.destino().conComunaId(destinoComunaId),
+                request.fechaHoraViaje(),
+                request.fechaHoraTerminoEstimado(),
+                request.numeroVuelo(),
+                request.motivo());
+        return transacciones.procesar(clave, actorId, trasladoId, resuelto, hash);
     }
 
     public EdicionOperacionTransacciones.Consulta consultar(

@@ -68,6 +68,11 @@ class GatewayRoutingTest {
         assertEquals(404, send("/api/auth/sessions/activa/validate").statusCode());
         assertEquals(404, send("/internal/conductores/1").statusCode());
         assertEquals(404, send("/internal/comunas/1").statusCode());
+        HttpRequest resolverComunaInterno = HttpRequest.newBuilder(
+                URI.create("http://127.0.0.1:" + port + "/internal/comunas/resolver"))
+                .POST(HttpRequest.BodyPublishers.ofString("{\"nombreComuna\":\"Providencia\"}")).build();
+        assertEquals(404, HttpClient.newHttpClient()
+                .send(resolverComunaInterno, HttpResponse.BodyHandlers.discarding()).statusCode());
         assertEquals(404, send("/internal/usuarios/1/dispositivos-activos").statusCode());
         HttpRequest pasajerosInterno = HttpRequest.newBuilder(
                 URI.create("http://127.0.0.1:" + port + "/internal/pasajeros/validar"))

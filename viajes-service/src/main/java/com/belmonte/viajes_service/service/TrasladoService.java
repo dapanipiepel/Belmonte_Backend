@@ -75,6 +75,9 @@ public class TrasladoService {
         validarCoordenadas(request.origen());
         validarCoordenadas(request.destino());
 
+        if (request.origen().comunaId() == null || request.destino().comunaId() == null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Debe indicar comunaId o comuna");
+        }
         if (request.origen().comunaId().equals(request.destino().comunaId())
                 && request.origen().direccion().equalsIgnoreCase(
                         request.destino().direccion())) {
@@ -223,6 +226,9 @@ public class TrasladoService {
         validarHorario(request.fechaHoraViaje(), request.fechaHoraTerminoEstimado());
         validarCoordenadas(request.origen());
         validarCoordenadas(request.destino());
+        if (request.origen().comunaId() == null || request.destino().comunaId() == null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Debe indicar comunaId o comuna");
+        }
         if (request.origen().comunaId().equals(request.destino().comunaId())
                 && request.origen().direccion().equalsIgnoreCase(request.destino().direccion())) {
             throw new ResponseStatusException(

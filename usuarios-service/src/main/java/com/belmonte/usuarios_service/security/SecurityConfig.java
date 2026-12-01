@@ -96,6 +96,7 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.POST, "/internal/dispositivos/desactivar").permitAll()
                         .requestMatchers(HttpMethod.GET, "/internal/conductores/**").permitAll()
                         .requestMatchers(HttpMethod.GET, "/internal/comunas/*").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/internal/comunas/resolver").permitAll()
                         .requestMatchers(HttpMethod.POST, "/internal/pasajeros/validar").permitAll()
                         .requestMatchers(HttpMethod.POST, "/internal/pagos/autorizar-empresa").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/empresas").hasAnyRole("ADMINISTRADOR", "SOLICITANTE")
