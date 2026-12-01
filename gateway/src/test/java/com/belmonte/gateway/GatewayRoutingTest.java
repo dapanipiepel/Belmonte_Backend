@@ -178,6 +178,56 @@ class GatewayRoutingTest {
     }
 
     @Test
+    void routesWebpayPaymentsAndEvaluacionesEndpointsAndBlocksInternalPagoAuth() throws Exception {
+        String iniciarBody = "{\"trasladoId\":42,\"monto\":25000}";
+        HttpRequest iniciar = HttpRequest.newBuilder(
+                URI.create("http://127.0.0.1:" + port + "/api/pagos/webpay/iniciar"))
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(iniciarBody))
+                .build();
+        HttpResponse<String> iniciarResponse = HttpClient.newHttpClient()
+                .send(iniciar, HttpResponse.BodyHandlers.ofString());
+        assertEquals(200, iniciarResponse.statusCode());
+        assertEquals("viajes:POST:/api/pagos/webpay/iniciar:application/json:" + iniciarBody,
+                iniciarResponse.body());
+
+        String confirmarBody = "{\"trasladoId\":42,\"tokenWs\":\"tok-test\"}";
+        HttpRequest confirmar = HttpRequest.newBuilder(
+                URI.create("http://127.0.0.1:" + port + "/api/pagos/webpay/confirmar"))
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(confirmarBody))
+                .build();
+        HttpResponse<String> confirmarResponse = HttpClient.newHttpClient()
+                .send(confirmar, HttpResponse.BodyHandlers.ofString());
+        assertEquals(200, confirmarResponse.statusCode());
+        assertEquals("viajes:POST:/api/pagos/webpay/confirmar:application/json:" + confirmarBody,
+                confirmarResponse.body());
+
+        String evaluarBody = "{\"calificacion\":5,\"comentario\":\"Excelente\"}";
+        HttpRequest evaluar = HttpRequest.newBuilder(
+                URI.create("http://127.0.0.1:" + port + "/api/traslados/42/evaluar"))
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(evaluarBody))
+                .build();
+        HttpResponse<String> evaluarResponse = HttpClient.newHttpClient()
+                .send(evaluar, HttpResponse.BodyHandlers.ofString());
+        assertEquals(200, evaluarResponse.statusCode());
+        assertEquals("viajes:POST:/api/traslados/42/evaluar:application/json:" + evaluarBody,
+                evaluarResponse.body());
+
+        assertResponse("/api/traslados/conductores/20/calificacion", 200,
+                "viajes:/api/traslados/conductores/20/calificacion");
+
+        HttpRequest internalPagoAuth = HttpRequest.newBuilder(
+                URI.create("http://127.0.0.1:" + port + "/internal/pagos/autorizar-empresa"))
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString("{\"usuarioId\":1,\"pasajeroIds\":[1]}"))
+                .build();
+        assertEquals(404, HttpClient.newHttpClient()
+                .send(internalPagoAuth, HttpResponse.BodyHandlers.discarding()).statusCode());
+    }
+
+    @Test
     void stripsInternalSecretHeaderFromExternalRequests() throws Exception {
         HttpRequest request = HttpRequest.newBuilder(
                 URI.create("http://127.0.0.1:" + port + "/api/usuarios/check-secret"))

@@ -35,7 +35,7 @@ spring:
             - id: viajes
               uri: ${VIAJES_SERVICE_URI}
               predicates:
-                - Path=/api/traslados/**
+                - Path=/api/traslados/**,/api/pagos/**
 
 springdoc:
   api-docs:

@@ -82,6 +82,7 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/api/traslados/qr/keys").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/traslados")
                             .hasAnyRole("ADMINISTRADOR", "SOLICITANTE")
+                        .requestMatchers("/api/pagos/**").hasRole("ADMINISTRADOR")
                         .requestMatchers("/api/traslados/**").authenticated()
                         .anyRequest().authenticated())
                 .addFilterBefore(jwtAuthenticationFilter,

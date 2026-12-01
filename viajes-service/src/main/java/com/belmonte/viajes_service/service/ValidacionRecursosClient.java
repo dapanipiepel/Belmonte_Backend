@@ -100,6 +100,32 @@ public class ValidacionRecursosClient {
         }
     }
 
+    public void validarAdministradorEmpresaPago(Long usuarioId, Set<Long> pasajeroIds) {
+        if (usuarioId == null || usuarioId <= 0 || pasajeroIds == null || pasajeroIds.isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN,
+                    "No fue posible verificar la pertenencia de la empresa para el pago");
+        }
+        HttpRequest request = HttpRequest.newBuilder(URI.create(usuariosUri + "/internal/pagos/autorizar-empresa"))
+                .timeout(Duration.ofSeconds(3))
+                .header("X-Belmonte-Internal-Secret", secret)
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(json.writeValueAsString(Map.of(
+                        "usuarioId", usuarioId,
+                        "pasajeroIds", pasajeroIds))))
+                .build();
+        JsonNode resultado = consultar(request, "AutorizacionEmpresaPago");
+        JsonNode autorizado = resultado.get("autorizado");
+        if (autorizado == null || !autorizado.isBoolean()) {
+            throw respuestaInvalida("autorizacion de empresa para pago");
+        }
+        if (!autorizado.booleanValue()) {
+            String motivo = resultado.hasNonNull("motivo") && resultado.get("motivo").isTextual()
+                    ? resultado.get("motivo").asString()
+                    : "El usuario no esta autorizado para pagar traslados de esta empresa";
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, motivo);
+        }
+    }
+
     private JsonNode consultar(String uri, String recurso) {
         HttpRequest request = HttpRequest.newBuilder(URI.create(uri)).timeout(Duration.ofSeconds(3))
                 .header("X-Belmonte-Internal-Secret", secret).GET().build();

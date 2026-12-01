@@ -163,7 +163,7 @@ class UsuariosOracleMigrationTest {
             Flyway flyway = Flyway.configure().dataSource(url, username, password).load();
             assertEquals(0, flyway.migrate().migrationsExecuted);
             assertTrue(flyway.validateWithResult().validationSuccessful);
-            assertEquals("17", flyway.info().current().getVersion().getVersion());
+            assertEquals("18", flyway.info().current().getVersion().getVersion());
             var comunas = context.getBean(ComunaService.class).listar();
             assertEquals(1, comunas.size());
             assertEquals("Comuna migracion", comunas.get(0).nombreComuna());

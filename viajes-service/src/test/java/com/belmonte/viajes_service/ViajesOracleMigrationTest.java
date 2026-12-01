@@ -136,7 +136,7 @@ class ViajesOracleMigrationTest {
                 Flyway flyway = Flyway.configure().dataSource(url, username, password).load();
                 assertEquals(0, flyway.migrate().migrationsExecuted);
                 assertTrue(flyway.validateWithResult().validationSuccessful);
-                assertEquals("13", flyway.info().current().getVersion().getVersion());
+                assertEquals("14", flyway.info().current().getVersion().getVersion());
                 verifyConstraints(url, username, password);
                 verifyRepositories(context, url, username, password);
                 verifyConcurrentCreation(context);
@@ -597,6 +597,20 @@ class ViajesOracleMigrationTest {
                     + "disponible_en, creado_en, expira_en) "
                     + "VALUES ('33333333-3333-3333-3333-333333333333', 1, '[1]', 'ASIGNADO', 'T', 'C', 'DESCONOCIDO', 0, "
                     + "SYSTIMESTAMP, SYSTIMESTAMP, SYSTIMESTAMP + INTERVAL '24' HOUR)")).getErrorCode());
+            statement.executeUpdate("INSERT INTO pagos (traslado_id, metodo_pago_id, estado_pago_id, monto, numero_boleta) "
+                    + "SELECT t.id_traslado, m.id_metodo_pago, e.id_estado_pago, 25000.00, 'BOL-2026-000001' "
+                    + "FROM traslados t CROSS JOIN metodos_pago m CROSS JOIN estados_pago e "
+                    + "WHERE m.codigo_metodo = 'WEBPAY' AND e.codigo_estado = 'APROBADO'");
+            assertEquals(2290, assertThrows(SQLException.class, () -> statement.executeUpdate(
+                    "INSERT INTO pagos (traslado_id, metodo_pago_id, estado_pago_id, monto) "
+                    + "SELECT t.id_traslado, m.id_metodo_pago, e.id_estado_pago, 0 "
+                    + "FROM traslados t CROSS JOIN metodos_pago m CROSS JOIN estados_pago e "
+                    + "WHERE m.codigo_metodo = 'WEBPAY' AND e.codigo_estado = 'RECHAZADO'")).getErrorCode());
+            statement.executeUpdate("INSERT INTO evaluaciones (traslado_id, calificacion, comentario) "
+                    + "SELECT id_traslado, 5, 'Excelente' FROM traslados");
+            assertEquals(2290, assertThrows(SQLException.class, () -> statement.executeUpdate(
+                    "INSERT INTO evaluaciones (traslado_id, calificacion) "
+                    + "SELECT id_traslado, 6 FROM traslados")).getErrorCode());
             connection.rollback();
         }
     }

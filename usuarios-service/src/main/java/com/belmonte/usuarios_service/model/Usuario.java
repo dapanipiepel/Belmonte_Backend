@@ -41,6 +41,11 @@ public class Usuario {
     @Column(name = "activo", nullable = false)
     private Integer activo = 1;
 
+    @Schema(description = "Empresa corporativa vinculada al usuario (opcional)")
+    @ManyToOne
+    @JoinColumn(name = "empresa_id")
+    private Empresa empresa;
+
     public Usuario() {
     }
 
@@ -82,5 +87,13 @@ public class Usuario {
 
     public void setActivo(Integer activo) {
         this.activo = activo;
+    }
+
+    public Empresa getEmpresa() {
+        return empresa;
+    }
+
+    public void setEmpresa(Empresa empresa) {
+        this.empresa = empresa;
     }
 }

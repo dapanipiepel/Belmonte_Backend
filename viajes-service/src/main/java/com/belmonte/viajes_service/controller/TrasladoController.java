@@ -1,12 +1,16 @@
 package com.belmonte.viajes_service.controller;
 
 import com.belmonte.viajes_service.dto.AsignacionRequest;
+import com.belmonte.viajes_service.dto.CalificacionConductorResponse;
 import com.belmonte.viajes_service.dto.CancelacionRequest;
 import com.belmonte.viajes_service.dto.EstadoRequest;
 import com.belmonte.viajes_service.dto.EditarTrasladoRequest;
+import com.belmonte.viajes_service.dto.EvaluacionRequest;
+import com.belmonte.viajes_service.dto.EvaluacionResponse;
 import com.belmonte.viajes_service.dto.TrasladoRequest;
 import com.belmonte.viajes_service.dto.TrasladoResponse;
 import com.belmonte.viajes_service.dto.HistorialTrasladoResponse;
+import com.belmonte.viajes_service.service.EvaluacionService;
 import com.belmonte.viajes_service.service.TrasladoService;
 import com.belmonte.viajes_service.service.AsignacionIdempotenteService;
 import com.belmonte.viajes_service.service.AsignacionOperacionTransacciones;
@@ -60,6 +64,7 @@ public class TrasladoController {
     private final CreacionIdempotenteService creaciones;
     private final CambioTrasladoIdempotenteService cambios;
     private final EdicionIdempotenteService ediciones;
+    private final EvaluacionService evaluaciones;
     private final SecretKey key;
 
     public TrasladoController(TrasladoService trasladoService,
@@ -67,12 +72,14 @@ public class TrasladoController {
                               CreacionIdempotenteService creaciones,
                               CambioTrasladoIdempotenteService cambios,
                               EdicionIdempotenteService ediciones,
+                              EvaluacionService evaluaciones,
                               @Value("${jwt.secret}") String secret) {
         this.trasladoService = trasladoService;
         this.asignaciones = asignaciones;
         this.creaciones = creaciones;
         this.cambios = cambios;
         this.ediciones = ediciones;
+        this.evaluaciones = evaluaciones;
         String validatedSecret = SecretValidation.requireStrongSecret("jwt.secret", secret);
         try {
             byte[] keyBytes = MessageDigest.getInstance("SHA-256")
@@ -113,19 +120,16 @@ public class TrasladoController {
         Long usuarioId = usuarioId(authorization);
         if (hasRole("ADMINISTRADOR")) {
             return trasladoService.buscarTodos().stream()
-                    .map(t -> TrasladoResponse.from(t,
-                            trasladoService.estadoActual(t)))
+                    .map(this::construirRespuesta)
                     .toList();
         }
         if (hasRole("CONDUCTOR")) {
             return trasladoService.misViajes(usuarioId).stream()
-                    .map(t -> TrasladoResponse.from(t,
-                            trasladoService.estadoActual(t)))
+                    .map(this::construirRespuesta)
                     .toList();
         }
         return trasladoService.misSolicitudes(usuarioId).stream()
-                .map(t -> TrasladoResponse.from(t,
-                        trasladoService.estadoActual(t)))
+                .map(this::construirRespuesta)
                 .toList();
     }
 
@@ -137,8 +141,7 @@ public class TrasladoController {
                     "Solo administradores pueden consultar pendientes");
         }
         return trasladoService.buscarPendientes().stream()
-                .map(t -> TrasladoResponse.from(t,
-                        trasladoService.estadoActual(t)))
+                .map(this::construirRespuesta)
                 .toList();
     }
 
@@ -157,8 +160,36 @@ public class TrasladoController {
                     HttpStatus.FORBIDDEN,
                     "Sin permiso para consultar el traslado");
         }
+        return construirRespuesta(traslado);
+    }
+
+    @PostMapping("/{id}/evaluar")
+    public ResponseEntity<EvaluacionResponse> evaluar(
+            @PathVariable Long id,
+            @Valid @RequestBody EvaluacionRequest request,
+            @RequestHeader(value = "Authorization", required = false) String authorization) {
+        Long usuarioId = usuarioId(authorization);
+        EvaluacionResponse response = evaluaciones.evaluar(id, request, usuarioId, hasRole("ADMINISTRADOR"));
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .cacheControl(CacheControl.noStore())
+                .body(response);
+    }
+
+    @GetMapping("/conductores/{conductorId}/calificacion")
+    public ResponseEntity<CalificacionConductorResponse> calificacionConductor(
+            @PathVariable Long conductorId) {
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(evaluaciones.consultarCalificacionConductor(conductorId));
+    }
+
+    private TrasladoResponse construirRespuesta(com.belmonte.viajes_service.model.Traslado traslado) {
+        var resumen = evaluaciones.obtenerResumenConductor(traslado.getConductorId());
         return TrasladoResponse.from(
-                traslado, trasladoService.estadoActual(traslado));
+                traslado,
+                trasladoService.estadoActual(traslado),
+                resumen.promedio(),
+                resumen.total());
     }
 
     @GetMapping("/{id}/historial")

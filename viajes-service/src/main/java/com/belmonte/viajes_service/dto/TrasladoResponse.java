@@ -16,9 +16,19 @@ public record TrasladoResponse(
         OffsetDateTime fechaHoraTerminoEstimado,
         String numeroVuelo,
         Set<Long> pasajeroIds,
-        String estado) {
+        String estado,
+        Double promedioCalificacionConductor,
+        Long totalEvaluacionesConductor) {
 
     public static TrasladoResponse from(Traslado traslado, String estado) {
+        return from(traslado, estado, null, null);
+    }
+
+    public static TrasladoResponse from(
+            Traslado traslado,
+            String estado,
+            Double promedioCalificacionConductor,
+            Long totalEvaluacionesConductor) {
         return new TrasladoResponse(
                 traslado.getId(),
                 traslado.getSolicitanteId(),
@@ -30,6 +40,8 @@ public record TrasladoResponse(
                 traslado.getFechaHoraTerminoEstimado(),
                 traslado.getNumeroVuelo(),
                 traslado.getPasajeros(),
-                estado);
+                estado,
+                promedioCalificacionConductor,
+                totalEvaluacionesConductor);
     }
 }
