@@ -235,6 +235,21 @@ class GatewayRoutingTest {
     }
 
     @Test
+    void routesPatchUsuarioEmpresa() throws Exception {
+        String body = "{\"empresaId\":7}";
+        HttpRequest request = HttpRequest.newBuilder(
+                URI.create("http://127.0.0.1:" + port + "/api/usuarios/1/empresa"))
+                .header("Content-Type", "application/json")
+                .method("PATCH", HttpRequest.BodyPublishers.ofString(body))
+                .build();
+        HttpResponse<String> response = HttpClient.newHttpClient()
+                .send(request, HttpResponse.BodyHandlers.ofString());
+
+        assertEquals(200, response.statusCode());
+        assertEquals("usuarios:PATCH:/api/usuarios/1/empresa:application/json:" + body, response.body());
+    }
+
+    @Test
     void stripsInternalSecretHeaderFromExternalRequests() throws Exception {
         HttpRequest request = HttpRequest.newBuilder(
                 URI.create("http://127.0.0.1:" + port + "/api/usuarios/check-secret"))
@@ -274,7 +289,9 @@ class GatewayRoutingTest {
             server.createContext("/", exchange -> {
                 String path = exchange.getRequestURI().getPath();
                 String result = name + ":" + path;
-                if ("POST".equals(exchange.getRequestMethod()) || "DELETE".equals(exchange.getRequestMethod())) {
+                if ("POST".equals(exchange.getRequestMethod())
+                        || "DELETE".equals(exchange.getRequestMethod())
+                        || "PATCH".equals(exchange.getRequestMethod())) {
                     result = name + ":" + exchange.getRequestMethod() + ":" + exchange.getRequestURI()
                             + ":" + exchange.getRequestHeaders().getFirst("Content-Type") + ":"
                             + new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);

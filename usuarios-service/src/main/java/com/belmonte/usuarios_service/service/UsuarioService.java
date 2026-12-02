@@ -2,10 +2,12 @@
 package com.belmonte.usuarios_service.service;
 
 import com.belmonte.usuarios_service.dto.ConductorResumenResponse;
+import com.belmonte.usuarios_service.model.Empresa;
 import com.belmonte.usuarios_service.model.Persona;
 import com.belmonte.usuarios_service.model.Rol;
 import com.belmonte.usuarios_service.model.Usuario;
 import com.belmonte.usuarios_service.model.SesionUsuario;
+import com.belmonte.usuarios_service.repository.EmpresaRepository;
 import com.belmonte.usuarios_service.repository.PersonaRepository;
 import com.belmonte.usuarios_service.repository.RolRepository;
 import com.belmonte.usuarios_service.repository.UsuarioRepository;
@@ -22,6 +24,7 @@ import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -48,6 +51,7 @@ public class UsuarioService {
     private final UsuarioRepository usuarioRepository;
     private final PersonaRepository personaRepository;
     private final RolRepository rolRepository;
+    private final EmpresaRepository empresaRepository;
     private final SesionUsuarioRepository sesionUsuarioRepository;
     private final JwtService jwtService;
     private final EntityManager entityManager;
@@ -61,6 +65,7 @@ public class UsuarioService {
             UsuarioRepository usuarioRepository,
             PersonaRepository personaRepository,
             RolRepository rolRepository,
+            EmpresaRepository empresaRepository,
             SesionUsuarioRepository sesionUsuarioRepository,
             JwtService jwtService,
             EntityManager entityManager,
@@ -75,6 +80,7 @@ public class UsuarioService {
         this.usuarioRepository = usuarioRepository;
         this.personaRepository = personaRepository;
         this.rolRepository = rolRepository;
+        this.empresaRepository = empresaRepository;
         this.sesionUsuarioRepository = sesionUsuarioRepository;
         this.jwtService = jwtService;
         this.entityManager = entityManager;
@@ -170,6 +176,31 @@ public class UsuarioService {
 public java.util.List<Usuario> listarUsuarios() {
     return usuarioRepository.findAll();
 }
+
+    @Transactional
+    public Usuario actualizarEmpresa(Long usuarioId, Long empresaId) {
+        if (usuarioId == null || usuarioId <= 0) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Usuario invalido");
+        }
+        if (empresaId != null && empresaId <= 0) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Empresa invalida");
+        }
+        Usuario usuario = usuarioRepository.findForUpdate(usuarioId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Usuario no encontrado"));
+
+        if (empresaId == null) {
+            usuario.setEmpresa(null);
+        } else {
+            Empresa empresa = empresaRepository.findById(empresaId)
+                    .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Empresa no encontrada"));
+            if (!empresa.isActiva()) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "Empresa inactiva");
+            }
+            usuario.setEmpresa(empresa);
+        }
+
+        return usuarioRepository.saveAndFlush(usuario);
+    }
 
     @Transactional(readOnly = true)
     public List<ConductorResumenResponse> listarConductoresActivos() {
@@ -372,17 +403,19 @@ public java.util.List<Usuario> listarUsuarios() {
         }
         String token = jwtService.createToken(usuario.getPersona().getEmail(), usuario.getIdUsuario(),
                 session.getSesionId(), List.of(usuario.getRol().getNombreRol()), Instant.ofEpochMilli(emitidoEn));
+        Map<String, Object> usuarioMap = new LinkedHashMap<>();
+        usuarioMap.put("idUsuario", usuario.getIdUsuario());
+        usuarioMap.put("idPersona", usuario.getPersona().getIdPersona());
+        usuarioMap.put("nombreCompleto", usuario.getPersona().getNombreCompleto());
+        usuarioMap.put("email", usuario.getPersona().getEmail());
+        usuarioMap.put("rol", usuario.getRol().getNombreRol());
+        usuarioMap.put("activo", usuario.getActivo());
+        usuarioMap.put("empresaId", usuario.getEmpresa() != null ? usuario.getEmpresa().getIdEmpresa() : null);
         return Map.of(
                 "accessToken", token,
                 "tokenType", "Bearer",
                 "expiresIn", jwtService.getExpirationMillis() / 1000,
-                "usuario", Map.of(
-                        "idUsuario", usuario.getIdUsuario(),
-                        "idPersona", usuario.getPersona().getIdPersona(),
-                        "nombreCompleto", usuario.getPersona().getNombreCompleto(),
-                        "email", usuario.getPersona().getEmail(),
-                        "rol", usuario.getRol().getNombreRol(),
-                        "activo", usuario.getActivo()));
+                "usuario", usuarioMap);
     }
 
     private Map<String, Object> recuperarRenovacion(

@@ -17,13 +17,16 @@ public record AuthSesionResponse(
     @SuppressWarnings("unchecked")
     public static AuthSesionResponse from(Map<String, Object> payload) {
         Map<String, Object> usuarioMap = (Map<String, Object>) payload.get("usuario");
+        Number empresaIdNumber = (Number) usuarioMap.get("empresaId");
+        Long empresaId = empresaIdNumber != null ? empresaIdNumber.longValue() : null;
         UsuarioResumenResponse usuario = new UsuarioResumenResponse(
                 ((Number) usuarioMap.get("idUsuario")).longValue(),
                 ((Number) usuarioMap.get("idPersona")).longValue(),
                 (String) usuarioMap.get("nombreCompleto"),
                 (String) usuarioMap.get("email"),
                 (String) usuarioMap.get("rol"),
-                ((Number) usuarioMap.get("activo")).intValue());
+                ((Number) usuarioMap.get("activo")).intValue(),
+                empresaId);
         return new AuthSesionResponse(
                 (String) payload.get("accessToken"),
                 (String) payload.get("tokenType"),

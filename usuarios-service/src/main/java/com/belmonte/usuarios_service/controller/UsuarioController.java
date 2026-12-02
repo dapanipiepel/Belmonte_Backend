@@ -15,6 +15,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import java.util.List;
 
+import com.belmonte.usuarios_service.dto.UsuarioEmpresaRequest;
 import com.belmonte.usuarios_service.dto.UsuarioEstadoRequest;
 import com.belmonte.usuarios_service.dto.UsuarioResumenResponse;
 import com.belmonte.usuarios_service.dto.UsuarioRolRequest;
@@ -54,7 +55,8 @@ public class UsuarioController {
                         usuarioGuardado.getIdUsuario(),
                         usuarioGuardado.getPersona().getIdPersona(),
                         usuarioGuardado.getRol().getNombreRol(),
-                        usuarioGuardado.getActivo()
+                        usuarioGuardado.getActivo(),
+                        usuarioGuardado.getEmpresa() != null ? usuarioGuardado.getEmpresa().getIdEmpresa() : null
                 ));
     }
 
@@ -62,14 +64,7 @@ public class UsuarioController {
     public ResponseEntity<List<UsuarioResumenResponse>> listarUsuarios() {
         List<UsuarioResumenResponse> usuarios = usuarioService.listarUsuarios()
                 .stream()
-                .map(usuario -> new UsuarioResumenResponse(
-                        usuario.getIdUsuario(),
-                        usuario.getPersona().getIdPersona(),
-                        usuario.getPersona().getNombreCompleto(),
-                        usuario.getPersona().getEmail(),
-                        usuario.getRol().getNombreRol(),
-                        usuario.getActivo()
-                ))
+                .map(UsuarioResumenResponse::from)
                 .toList();
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.noStore())
@@ -131,6 +126,16 @@ public class UsuarioController {
                 .body(resultado.cuerpo());
     }
 
+    @PatchMapping("/{id}/empresa")
+    public ResponseEntity<UsuarioResumenResponse> cambiarEmpresa(
+            @PathVariable("id") Long usuarioId,
+            @Valid @RequestBody UsuarioEmpresaRequest request) {
+        Usuario actualizado = usuarioService.actualizarEmpresa(usuarioId, request.empresaId());
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(UsuarioResumenResponse.from(actualizado));
+    }
+
     @GetMapping("/operaciones/cambio")
     public ResponseEntity<CambioUsuarioTransacciones.Consulta> consultarOperacion(@RequestParam String clave) {
         return ResponseEntity.ok()
@@ -149,7 +154,9 @@ public class UsuarioController {
             @Schema(description = "Nombre del rol asignado", example = "SOLICITANTE")
             String rol,
             @Schema(description = "Estado inicial del usuario (1 = activo, 0 = inactivo)", example = "1")
-            Integer activo) {
+            Integer activo,
+            @Schema(description = "Identificador de la empresa corporativa vinculada al usuario (null si no tiene)", example = "1", nullable = true)
+            Long empresaId) {
     }
 
     @Schema(description = "Resultado de revocar todas las sesiones de un usuario")

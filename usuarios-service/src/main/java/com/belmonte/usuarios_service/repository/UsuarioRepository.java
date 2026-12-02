@@ -17,7 +17,7 @@ import org.springframework.data.repository.query.Param;
 public interface UsuarioRepository extends JpaRepository<Usuario, Long> {
 
     @Override
-    @EntityGraph(attributePaths = {"persona", "persona.paisDocumento", "persona.tipoDocumento", "rol"})
+    @EntityGraph(attributePaths = {"persona", "persona.paisDocumento", "persona.tipoDocumento", "rol", "empresa"})
     List<Usuario> findAll();
 
     boolean existsByPersona_Email(String email);
