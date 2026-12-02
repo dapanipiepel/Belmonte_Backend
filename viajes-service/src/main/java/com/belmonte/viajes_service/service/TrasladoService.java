@@ -40,6 +40,7 @@ public class TrasladoService {
     private final HistorialEstadoRepository historialRepository;
     private final BarreraRecursoRepository barreras;
     private final ApplicationEventPublisher events;
+    private final TarifaTrasladoService tarifaService;
 
     @Autowired
     public TrasladoService(TrasladoRepository trasladoRepository,
@@ -47,13 +48,25 @@ public class TrasladoService {
                            EstadoTrasladoRepository estadoRepository,
                            HistorialEstadoRepository historialRepository,
                            BarreraRecursoRepository barreras,
-                           ApplicationEventPublisher events) {
+                           ApplicationEventPublisher events,
+                           TarifaTrasladoService tarifaService) {
         this.trasladoRepository = trasladoRepository;
         this.ubicacionRepository = ubicacionRepository;
         this.estadoRepository = estadoRepository;
         this.historialRepository = historialRepository;
         this.barreras = barreras;
         this.events = events;
+        this.tarifaService = tarifaService;
+    }
+
+    public TrasladoService(TrasladoRepository trasladoRepository,
+                           UbicacionRepository ubicacionRepository,
+                           EstadoTrasladoRepository estadoRepository,
+                           HistorialEstadoRepository historialRepository,
+                           BarreraRecursoRepository barreras,
+                           ApplicationEventPublisher events) {
+        this(trasladoRepository, ubicacionRepository, estadoRepository, historialRepository,
+                barreras, events, TarifaTrasladoService.conValoresPorDefecto());
     }
 
     public TrasladoService(TrasladoRepository trasladoRepository,
@@ -61,7 +74,8 @@ public class TrasladoService {
                            EstadoTrasladoRepository estadoRepository,
                            HistorialEstadoRepository historialRepository,
                            BarreraRecursoRepository barreras) {
-        this(trasladoRepository, ubicacionRepository, estadoRepository, historialRepository, barreras, event -> {});
+        this(trasladoRepository, ubicacionRepository, estadoRepository, historialRepository,
+                barreras, event -> {}, TarifaTrasladoService.conValoresPorDefecto());
     }
 
     @Transactional
@@ -99,6 +113,14 @@ public class TrasladoService {
                 request.fechaHoraTerminoEstimado(),
                 request.numeroVuelo(),
                 request.pasajeroIds());
+        aplicarTarifa(traslado, tarifaService.calcular(
+                request.distanciaKm(),
+                request.duracionEstimadaMinutos(),
+                request.categoriaVehiculo(),
+                origen,
+                destino,
+                request.fechaHoraViaje(),
+                request.fechaHoraTerminoEstimado()));
         traslado = trasladoRepository.saveAndFlush(traslado);
 
         EstadoTraslado pendiente = estadoRepository.findByCodigo("PENDIENTE")
@@ -162,6 +184,11 @@ public class TrasladoService {
 
     public Traslado asignar(Long trasladoId, AsignacionRequest request, Long actorId,
                             String barreraConductor, String barreraVehiculo) {
+        return asignar(trasladoId, request, actorId, barreraConductor, barreraVehiculo, null);
+    }
+
+    public Traslado asignar(Long trasladoId, AsignacionRequest request, Long actorId,
+                            String barreraConductor, String barreraVehiculo, String tipoVehiculo) {
         bloquearOperaciones();
         Traslado traslado = trasladoRepository.findById(trasladoId)
                 .orElseThrow(() -> new ResponseStatusException(
@@ -194,6 +221,7 @@ public class TrasladoService {
         Long conductorAnterior = traslado.getConductorId();
         Long vehiculoAnterior = traslado.getVehiculoId();
         traslado.asignar(request.conductorId(), request.vehiculoId());
+        aplicarTarifa(traslado, tarifaService.recalcular(traslado, tipoVehiculo));
         traslado = trasladoRepository.saveAndFlush(traslado);
         String motivo = construirMotivoReasignacion(
                 conductorAnterior, vehiculoAnterior,
@@ -255,6 +283,19 @@ public class TrasladoService {
         traslado.cambiarRuta(origen, destino,
                 request.fechaHoraViaje(), request.fechaHoraTerminoEstimado(),
                 normalizarNumeroVuelo(request.numeroVuelo()));
+        boolean tieneCoordenadasNuevas = origen.getLatitud() != null && origen.getLongitud() != null
+                && destino.getLatitud() != null && destino.getLongitud() != null;
+        java.math.BigDecimal distanciaParaCalculo = request.distanciaKm() != null
+                ? request.distanciaKm()
+                : (tieneCoordenadasNuevas ? null : traslado.getDistanciaKm());
+        aplicarTarifa(traslado, tarifaService.calcular(
+                distanciaParaCalculo,
+                request.duracionEstimadaMinutos(),
+                traslado.getCategoriaVehiculo(),
+                origen,
+                destino,
+                request.fechaHoraViaje(),
+                request.fechaHoraTerminoEstimado()));
         traslado = trasladoRepository.saveAndFlush(traslado);
         registrarEstado(traslado, estado, actorId,
                 request.motivo() == null || request.motivo().isBlank()
@@ -283,6 +324,11 @@ public class TrasladoService {
 
         if ("EN_CURSO".equals(nuevo)) {
             verificarRecursosEnCurso(traslado.getConductorId(), traslado.getVehiculoId(), trasladoId);
+        }
+
+        if ("FINALIZADO".equals(nuevo)) {
+            aplicarTarifa(traslado, tarifaService.recalcular(traslado, null));
+            traslado = trasladoRepository.saveAndFlush(traslado);
         }
 
         registrarEstado(
@@ -333,6 +379,14 @@ public class TrasladoService {
             List<Long> usuarioIds, Traslado traslado, String estado, String titulo, String cuerpo) {
         events.publishEvent(new NotificacionPushEvento(
                 usuarioIds, traslado.getId(), estado, titulo, cuerpo));
+    }
+
+    private void aplicarTarifa(Traslado traslado, TarifaTrasladoService.ResultadoTarifa tarifa) {
+        traslado.actualizarTarifa(
+                tarifa.distanciaKm(),
+                tarifa.duracionEstimadaMinutos(),
+                tarifa.categoriaVehiculo(),
+                tarifa.montoCalculado());
     }
 
     private String normalizarNumeroVuelo(String numeroVuelo) {

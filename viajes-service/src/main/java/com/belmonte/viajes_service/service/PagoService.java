@@ -18,6 +18,7 @@ import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.Locale;
 import java.util.UUID;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -37,7 +38,30 @@ public class PagoService {
     private final EstadoPagoRepository estadoPagoRepository;
     private final ValidacionRecursosClient validacionRecursosClient;
     private final WebpayClient webpayClient;
+    private final TarifaTrasladoService tarifaService;
     private final String defaultReturnUrl;
+
+    @Autowired
+    public PagoService(
+            TrasladoRepository trasladoRepository,
+            TrasladoService trasladoService,
+            PagoRepository pagoRepository,
+            MetodoPagoRepository metodoPagoRepository,
+            EstadoPagoRepository estadoPagoRepository,
+            ValidacionRecursosClient validacionRecursosClient,
+            WebpayClient webpayClient,
+            TarifaTrasladoService tarifaService,
+            @Value("${webpay.default-return-url:http://localhost:8080/api/pagos/webpay/retorno}") String defaultReturnUrl) {
+        this.trasladoRepository = trasladoRepository;
+        this.trasladoService = trasladoService;
+        this.pagoRepository = pagoRepository;
+        this.metodoPagoRepository = metodoPagoRepository;
+        this.estadoPagoRepository = estadoPagoRepository;
+        this.validacionRecursosClient = validacionRecursosClient;
+        this.webpayClient = webpayClient;
+        this.tarifaService = tarifaService;
+        this.defaultReturnUrl = defaultReturnUrl;
+    }
 
     public PagoService(
             TrasladoRepository trasladoRepository,
@@ -47,15 +71,9 @@ public class PagoService {
             EstadoPagoRepository estadoPagoRepository,
             ValidacionRecursosClient validacionRecursosClient,
             WebpayClient webpayClient,
-            @Value("${webpay.default-return-url:http://localhost:8080/api/pagos/webpay/retorno}") String defaultReturnUrl) {
-        this.trasladoRepository = trasladoRepository;
-        this.trasladoService = trasladoService;
-        this.pagoRepository = pagoRepository;
-        this.metodoPagoRepository = metodoPagoRepository;
-        this.estadoPagoRepository = estadoPagoRepository;
-        this.validacionRecursosClient = validacionRecursosClient;
-        this.webpayClient = webpayClient;
-        this.defaultReturnUrl = defaultReturnUrl;
+            String defaultReturnUrl) {
+        this(trasladoRepository, trasladoService, pagoRepository, metodoPagoRepository, estadoPagoRepository,
+                validacionRecursosClient, webpayClient, TarifaTrasladoService.conValoresPorDefecto(), defaultReturnUrl);
     }
 
     @Transactional(readOnly = true)
@@ -72,13 +90,15 @@ public class PagoService {
         validarElegibilidadPago(traslado);
 
         String returnUrl = resolverReturnUrl(request.returnUrl());
-        BigDecimal monto = normalizarMonto(request.monto());
+        BigDecimal monto = resolverMontoAutorizadoTraslado(traslado);
+        validarMontoClienteSiInformado(request.monto(), monto);
+
         String sufijo = UUID.randomUUID().toString().replace("-", "").substring(0, 8).toUpperCase(Locale.ROOT);
         String buyOrder = "BEL-" + traslado.getId() + "-" + sufijo;
         String sessionId = "SES-" + usuarioId + "-" + sufijo;
 
         WebpayClient.WebpayInicioResult inicio = webpayClient.iniciarTransaccion(
-                buyOrder, sessionId, monto, returnUrl);
+                buyOrder, sessionId, monto.setScale(0, RoundingMode.HALF_UP), returnUrl);
 
         return new IniciarPagoWebpayResponse(
                 traslado.getId(),
@@ -103,6 +123,9 @@ public class PagoService {
         validacionRecursosClient.validarAdministradorEmpresaPago(usuarioId, traslado.getPasajeros());
         validarElegibilidadPago(traslado);
 
+        BigDecimal montoAutorizado = resolverMontoAutorizadoTraslado(traslado);
+        validarMontoClienteSiInformado(request.monto(), montoAutorizado);
+
         MetodoPago metodoWebpay = metodoPagoRepository.findByCodigo(METODO_WEBPAY)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR,
                         "Metodo de pago WEBPAY no configurado"));
@@ -116,9 +139,8 @@ public class PagoService {
         OffsetDateTime ahora = OffsetDateTime.now(ZoneOffset.UTC);
 
         if (Boolean.TRUE.equals(request.cancelado())) {
-            BigDecimal montoCancelado = normalizarMonto(request.monto());
             Pago pagoRechazado = pagoRepository.saveAndFlush(new Pago(
-                    traslado, metodoWebpay, estadoRechazado, montoCancelado, null, ahora));
+                    traslado, metodoWebpay, estadoRechazado, montoAutorizado, null, ahora));
             return PagoResponse.from(pagoRechazado);
         }
 
@@ -137,11 +159,14 @@ public class PagoService {
                     "La transaccion Webpay no corresponde al traslado indicado");
         }
 
-        BigDecimal montoFinal = resolverMontoConfirmado(request.monto(), confirmacion.monto());
+        if (confirmacion.monto() != null && confirmacion.monto().compareTo(montoAutorizado) != 0) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "El monto confirmado por Webpay no coincide con la tarifa calculada del traslado");
+        }
 
         if (confirmacion.aprobado()) {
             Pago pago = pagoRepository.saveAndFlush(new Pago(
-                    traslado, metodoWebpay, estadoAprobado, montoFinal, null, ahora));
+                    traslado, metodoWebpay, estadoAprobado, montoAutorizado, null, ahora));
             String numeroBoleta = String.format("BOL-%d-%06d", ahora.getYear(), pago.getId());
             pago.asignarNumeroBoleta(numeroBoleta);
             pago = pagoRepository.saveAndFlush(pago);
@@ -149,7 +174,7 @@ public class PagoService {
         }
 
         Pago pagoRechazado = pagoRepository.saveAndFlush(new Pago(
-                traslado, metodoWebpay, estadoRechazado, montoFinal, null, ahora));
+                traslado, metodoWebpay, estadoRechazado, montoAutorizado, null, ahora));
         return PagoResponse.from(pagoRechazado);
     }
 
@@ -173,20 +198,21 @@ public class PagoService {
         return url;
     }
 
-    private BigDecimal normalizarMonto(BigDecimal monto) {
-        if (monto == null || monto.compareTo(BigDecimal.ZERO) <= 0) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "El monto debe ser mayor a cero");
-        }
-        return monto.setScale(2, RoundingMode.HALF_UP);
+    private BigDecimal resolverMontoAutorizadoTraslado(Traslado traslado) {
+        Long persistido = traslado.getMontoCalculado();
+        long montoClp = (persistido != null && persistido > 0)
+                ? persistido
+                : tarifaService.recalcular(traslado, null).montoCalculado();
+        return BigDecimal.valueOf(montoClp).setScale(2, RoundingMode.HALF_UP);
     }
 
-    private BigDecimal resolverMontoConfirmado(BigDecimal montoSolicitado, BigDecimal montoWebpay) {
-        if (montoWebpay != null && montoSolicitado != null
-                && montoWebpay.compareTo(montoSolicitado) != 0) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
-                    "El monto confirmado no coincide con el monto informado");
+    private void validarMontoClienteSiInformado(BigDecimal montoCliente, BigDecimal montoAutorizado) {
+        if (montoCliente == null) {
+            return;
         }
-        BigDecimal elegido = montoWebpay != null ? montoWebpay : montoSolicitado;
-        return normalizarMonto(elegido);
+        if (montoCliente.compareTo(BigDecimal.ZERO) <= 0 || montoCliente.compareTo(montoAutorizado) != 0) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "El monto informado no coincide con la tarifa calculada del traslado");
+        }
     }
 }

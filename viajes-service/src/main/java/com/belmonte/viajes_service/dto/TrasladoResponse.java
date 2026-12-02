@@ -2,6 +2,7 @@ package com.belmonte.viajes_service.dto;
 
 import com.belmonte.viajes_service.model.Traslado;
 
+import java.math.BigDecimal;
 import java.time.OffsetDateTime;
 import java.util.Set;
 
@@ -18,7 +19,11 @@ public record TrasladoResponse(
         Set<Long> pasajeroIds,
         String estado,
         Double promedioCalificacionConductor,
-        Long totalEvaluacionesConductor) {
+        Long totalEvaluacionesConductor,
+        BigDecimal distanciaKm,
+        Integer duracionEstimadaMinutos,
+        String categoriaVehiculo,
+        Long montoCalculado) {
 
     public static TrasladoResponse from(Traslado traslado, String estado) {
         return from(traslado, estado, null, null);
@@ -42,6 +47,10 @@ public record TrasladoResponse(
                 traslado.getPasajeros(),
                 estado,
                 promedioCalificacionConductor,
-                totalEvaluacionesConductor);
+                totalEvaluacionesConductor,
+                traslado.getDistanciaKm(),
+                traslado.getDuracionEstimadaMinutos(),
+                traslado.getCategoriaVehiculo(),
+                traslado.getMontoCalculado());
     }
 }

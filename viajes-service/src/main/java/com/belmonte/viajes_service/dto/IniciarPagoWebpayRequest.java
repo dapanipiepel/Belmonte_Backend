@@ -9,6 +9,10 @@ import java.math.BigDecimal;
 
 public record IniciarPagoWebpayRequest(
         @NotNull @Positive Long trasladoId,
-        @NotNull @DecimalMin("1.00") @Digits(integer = 10, fraction = 2) BigDecimal monto,
+        @DecimalMin("1.00") @Digits(integer = 10, fraction = 2) BigDecimal monto,
         @Size(max = 500) String returnUrl) {
+
+    public IniciarPagoWebpayRequest(Long trasladoId, String returnUrl) {
+        this(trasladoId, null, returnUrl);
+    }
 }

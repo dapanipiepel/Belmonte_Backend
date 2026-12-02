@@ -53,8 +53,9 @@ public class AsignacionIdempotenteService {
         if (preparacion.resultado() != null) {
             return preparacion.resultado();
         }
+        String tipoVehiculo;
         try {
-            recursos.validar(request, preparacion.pasajeros());
+            tipoVehiculo = recursos.validarYObtenerTipoVehiculo(request, preparacion.pasajeros());
         } catch (ResponseStatusException exception) {
             if (exception.getStatusCode().value() != 404 && exception.getStatusCode().value() != 409) {
                 throw exception;
@@ -62,7 +63,7 @@ public class AsignacionIdempotenteService {
             return transacciones.rechazar(clave, actorId, trasladoId, request, hash,
                     exception.getStatusCode().value(), exception.getReason());
         }
-        return transacciones.procesar(clave, actorId, trasladoId, request, hash);
+        return transacciones.procesar(clave, actorId, trasladoId, request, hash, tipoVehiculo);
     }
 
     public AsignacionOperacionTransacciones.Consulta consultar(String clave, Long actorId) {

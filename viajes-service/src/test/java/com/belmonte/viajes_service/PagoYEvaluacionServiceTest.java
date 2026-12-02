@@ -104,6 +104,7 @@ class PagoYEvaluacionServiceTest {
                 recursosClient, webpayClient, "http://localhost:8080/api/pagos/webpay/retorno");
 
         Traslado traslado = crearTraslado(15L, 7L, 20L);
+        traslado.actualizarTarifa(new BigDecimal("10.00"), 60, "ESTANDAR", 24800L);
         when(trasladoRepo.findByIdForUpdate(15L)).thenReturn(Optional.of(traslado));
         when(trasladoService.estadoActual(traslado)).thenReturn("FINALIZADO");
         when(pagoRepo.existsByTraslado_IdAndEstadoPago_Codigo(15L, "APROBADO")).thenReturn(false);
@@ -119,7 +120,7 @@ class PagoYEvaluacionServiceTest {
         });
 
         when(webpayClient.confirmarTransaccion("tok-ok")).thenReturn(new WebpayClient.WebpayConfirmacionResult(
-                true, new BigDecimal("25000.00"), "BEL-15-AABBCCDD", "AUTHORIZED", 0));
+                true, new BigDecimal("24800.00"), "BEL-15-AABBCCDD", "AUTHORIZED", 0));
 
         var aprobado = service.confirmarPagoWebpay(
                 new ConfirmarPagoWebpayRequest(15L, "tok-ok", false, null), 1L, true);
@@ -127,16 +128,23 @@ class PagoYEvaluacionServiceTest {
         assertEquals("APROBADO", aprobado.estadoPago());
         assertEquals("WEBPAY", aprobado.metodoPago());
         assertNotNull(aprobado.numeroBoleta());
-        assertEquals(new BigDecimal("25000.00"), aprobado.monto());
+        assertEquals(new BigDecimal("24800.00"), aprobado.monto());
 
         when(webpayClient.confirmarTransaccion("tok-fail")).thenReturn(new WebpayClient.WebpayConfirmacionResult(
-                false, new BigDecimal("25000.00"), "BEL-15-EEFF0011", "FAILED", -1));
+                false, new BigDecimal("24800.00"), "BEL-15-EEFF0011", "FAILED", -1));
         var rechazado = service.confirmarPagoWebpay(
                 new ConfirmarPagoWebpayRequest(15L, "tok-fail", false, null), 1L, true);
         assertEquals("RECHAZADO", rechazado.estadoPago());
         assertNull(rechazado.numeroBoleta());
         verify(recursosClient, org.mockito.Mockito.times(2))
                 .validarAdministradorEmpresaPago(1L, traslado.getPasajeros());
+
+        // Rechaza monto arbitrario ingresado manualmente por el administrador
+        when(trasladoRepo.findById(15L)).thenReturn(Optional.of(traslado));
+        ResponseStatusException montoArbitrario = assertThrows(ResponseStatusException.class,
+                () -> service.iniciarPagoWebpay(
+                        new IniciarPagoWebpayRequest(15L, new BigDecimal("1000.00"), null), 1L, true));
+        assertEquals(400, montoArbitrario.getStatusCode().value());
     }
 
     @Test

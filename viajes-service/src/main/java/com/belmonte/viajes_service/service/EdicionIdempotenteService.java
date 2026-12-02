@@ -93,7 +93,9 @@ public class EdicionIdempotenteService {
                 request.fechaHoraViaje(),
                 request.fechaHoraTerminoEstimado(),
                 request.numeroVuelo(),
-                request.motivo());
+                request.motivo(),
+                request.distanciaKm(),
+                request.duracionEstimadaMinutos());
         return transacciones.procesar(clave, actorId, trasladoId, resuelto, hash);
     }
 

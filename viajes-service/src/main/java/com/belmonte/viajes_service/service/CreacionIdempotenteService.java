@@ -69,7 +69,10 @@ public class CreacionIdempotenteService {
                     request.fechaHoraViaje(),
                     request.fechaHoraTerminoEstimado(),
                     request.numeroVuelo(),
-                    request.pasajeroIds());
+                    request.pasajeroIds(),
+                    request.distanciaKm(),
+                    request.duracionEstimadaMinutos(),
+                    request.categoriaVehiculo());
         } catch (ResponseStatusException exception) {
             int status = exception.getStatusCode().value();
             if (status != 404 && status != 400) {
@@ -107,7 +110,8 @@ public class CreacionIdempotenteService {
     private String huella(TrasladoRequest request) {
         SolicitudCanonica datos = new SolicitudCanonica(request.origen(), request.destino(),
                 request.fechaHoraViaje().toInstant(), request.fechaHoraTerminoEstimado().toInstant(),
-                request.numeroVuelo(), request.pasajeroIds().stream().sorted().toList());
+                request.numeroVuelo(), request.pasajeroIds().stream().sorted().toList(),
+                request.distanciaKm(), request.duracionEstimadaMinutos(), request.categoriaVehiculo());
         try {
             return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
                     .digest(json.writeValueAsBytes(datos)));
@@ -117,5 +121,7 @@ public class CreacionIdempotenteService {
     }
 
     private record SolicitudCanonica(UbicacionRequest origen, UbicacionRequest destino, Instant inicio,
-                                     Instant termino, String vuelo, List<Long> pasajeros) {}
+                                     Instant termino, String vuelo, List<Long> pasajeros,
+                                     java.math.BigDecimal distanciaKm, Integer duracionEstimadaMinutos,
+                                     String categoriaVehiculo) {}
 }

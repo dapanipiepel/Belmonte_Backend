@@ -136,7 +136,7 @@ class ViajesOracleMigrationTest {
                 Flyway flyway = Flyway.configure().dataSource(url, username, password).load();
                 assertEquals(0, flyway.migrate().migrationsExecuted);
                 assertTrue(flyway.validateWithResult().validationSuccessful);
-                assertEquals("14", flyway.info().current().getVersion().getVersion());
+                assertEquals("15", flyway.info().current().getVersion().getVersion());
                 verifyConstraints(url, username, password);
                 verifyRepositories(context, url, username, password);
                 verifyConcurrentCreation(context);

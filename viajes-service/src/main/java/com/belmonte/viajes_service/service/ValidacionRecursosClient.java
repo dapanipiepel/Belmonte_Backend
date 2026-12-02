@@ -41,6 +41,10 @@ public class ValidacionRecursosClient {
     }
 
     public void validar(AsignacionRequest request, int pasajeros) {
+        validarYObtenerTipoVehiculo(request, pasajeros);
+    }
+
+    public String validarYObtenerTipoVehiculo(AsignacionRequest request, int pasajeros) {
         JsonNode conductor = consultar(usuariosUri + "/internal/conductores/" + request.conductorId(),
                 "Conductor");
         validarId(conductor, "usuarioId", request.conductorId());
@@ -65,6 +69,11 @@ public class ValidacionRecursosClient {
         if (!vehiculoActivo.booleanValue() || capacidad.intValue() < pasajeros) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Vehiculo inactivo o sin capacidad suficiente");
         }
+        JsonNode tipoVehiculo = vehiculo.get("tipoVehiculo");
+        if (tipoVehiculo != null && tipoVehiculo.isTextual() && !tipoVehiculo.asString().isBlank()) {
+            return tipoVehiculo.asString().trim();
+        }
+        return null;
     }
 
     public void validarComunas(Long origen, Long destino) {

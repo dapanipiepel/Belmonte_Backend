@@ -153,15 +153,23 @@ class PagoYEvaluacionHttpTest {
                 .andExpect(status().isNotFound())
                 .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"));
 
-        // 5. Iniciar Webpay por administrador de la empresa -> 200 con URL y token transitorio (no persistido)
+        // 4b. Monto arbitrario ingresado a mano por administrador -> 400
+        mvc.perform(post("/api/pagos/webpay/iniciar")
+                        .header(HttpHeaders.AUTHORIZATION, adminOkAuth)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"trasladoId\":" + trasladoId + ",\"monto\":1000.00}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"));
+
+        // 5. Iniciar Webpay por administrador de la empresa sin monto manual -> 200 usando montoCalculado (24800)
         String inicioJson = mvc.perform(post("/api/pagos/webpay/iniciar")
                         .header(HttpHeaders.AUTHORIZATION, adminOkAuth)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"trasladoId\":" + trasladoId + ",\"monto\":25000.00}"))
+                        .content("{\"trasladoId\":" + trasladoId + "}"))
                 .andExpect(status().isOk())
                 .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"))
                 .andExpect(jsonPath("$.trasladoId").value(trasladoId))
-                .andExpect(jsonPath("$.monto").value(25000.00))
+                .andExpect(jsonPath("$.monto").value(24800.00))
                 .andExpect(jsonPath("$.url").isNotEmpty())
                 .andExpect(jsonPath("$.token").isNotEmpty())
                 .andExpect(jsonPath("$.ambiente").value("INTEGRACION"))
@@ -183,21 +191,22 @@ class PagoYEvaluacionHttpTest {
                 .andExpect(jsonPath("$.estadoPago").value("RECHAZADO"))
                 .andExpect(jsonPath("$.numeroBoleta").doesNotExist());
 
-        // 7. Cancelacion explicita por usuario en Webpay -> registra RECHAZADO sin boleta
+        // 7. Cancelacion explicita por usuario en Webpay -> registra RECHAZADO sin boleta usando montoCalculado
         mvc.perform(post("/api/pagos/webpay/confirmar")
                         .header(HttpHeaders.AUTHORIZATION, adminOkAuth)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"trasladoId\":" + trasladoId + ",\"cancelado\":true,\"monto\":25000.00}"))
+                        .content("{\"trasladoId\":" + trasladoId + ",\"cancelado\":true}"))
                 .andExpect(status().isOk())
                 .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"))
                 .andExpect(jsonPath("$.estadoPago").value("RECHAZADO"))
+                .andExpect(jsonPath("$.monto").value(24800.00))
                 .andExpect(jsonPath("$.numeroBoleta").doesNotExist());
 
-        // 8. Reintentar iniciar y confirmar APROBADO -> persiste APROBADO y genera numeroBoleta unico
+        // 8. Reintentar iniciar (retrocompatible enviando monto coincidente) y confirmar APROBADO -> persiste APROBADO y genera numeroBoleta unico
         String inicioOkJson = mvc.perform(post("/api/pagos/webpay/iniciar")
                         .header(HttpHeaders.AUTHORIZATION, adminOkAuth)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"trasladoId\":" + trasladoId + ",\"monto\":25000.00}"))
+                        .content("{\"trasladoId\":" + trasladoId + ",\"monto\":24800.00}"))
                 .andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
         String tokenAprobado = json.readTree(inicioOkJson).get("token").asString();
@@ -210,7 +219,7 @@ class PagoYEvaluacionHttpTest {
                 .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"))
                 .andExpect(jsonPath("$.pagoId").isNumber())
                 .andExpect(jsonPath("$.trasladoId").value(trasladoId))
-                .andExpect(jsonPath("$.monto").value(25000.00))
+                .andExpect(jsonPath("$.monto").value(24800.00))
                 .andExpect(jsonPath("$.metodoPago").value("WEBPAY"))
                 .andExpect(jsonPath("$.estadoPago").value("APROBADO"))
                 .andExpect(jsonPath("$.numeroBoleta", startsWith("BOL-")))

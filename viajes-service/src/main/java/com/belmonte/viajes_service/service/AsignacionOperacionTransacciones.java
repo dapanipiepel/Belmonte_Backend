@@ -108,6 +108,12 @@ public class AsignacionOperacionTransacciones {
     @Transactional
     public Resultado procesar(String clave, Long actorId, Long trasladoId,
                               AsignacionRequest request, String hash) {
+        return procesar(clave, actorId, trasladoId, request, hash, null);
+    }
+
+    @Transactional
+    public Resultado procesar(String clave, Long actorId, Long trasladoId,
+                              AsignacionRequest request, String hash, String tipoVehiculo) {
         OperacionTraslado operacion = cargarOperacion(clave);
         Resultado anterior = resultadoAnterior(operacion, actorId, trasladoId, hash);
         if (anterior != null) {
@@ -121,7 +127,7 @@ public class AsignacionOperacionTransacciones {
         }
         Resultado resultado;
         try {
-            var traslado = traslados.asignar(trasladoId, request, actorId, conductor, vehiculo);
+            var traslado = traslados.asignar(trasladoId, request, actorId, conductor, vehiculo, tipoVehiculo);
             resultado = new Resultado(200,
                     json.writeValueAsString(TrasladoResponse.from(traslado, traslados.estadoActual(traslado))));
         } catch (ResponseStatusException exception) {

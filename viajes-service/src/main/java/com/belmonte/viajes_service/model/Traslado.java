@@ -1,5 +1,6 @@
 package com.belmonte.viajes_service.model;
 
+import java.math.BigDecimal;
 import java.time.OffsetDateTime;
 import java.util.HashSet;
 import java.util.Set;
@@ -56,6 +57,18 @@ public class Traslado {
     @Column(name = "numero_vuelo", length = 30)
     private String numeroVuelo;
 
+    @Column(name = "distancia_km", precision = 8, scale = 2)
+    private BigDecimal distanciaKm;
+
+    @Column(name = "duracion_estimada_minutos")
+    private Integer duracionEstimadaMinutos;
+
+    @Column(name = "categoria_vehiculo", length = 30)
+    private String categoriaVehiculo;
+
+    @Column(name = "monto_calculado")
+    private Long montoCalculado;
+
     @Version
     @Column(name = "version", nullable = false)
     private Long version;
@@ -99,6 +112,10 @@ public class Traslado {
     public OffsetDateTime getFechaHoraViaje() { return fechaHoraViaje; }
     public OffsetDateTime getFechaHoraTerminoEstimado() { return fechaHoraTerminoEstimado; }
     public String getNumeroVuelo() { return numeroVuelo; }
+    public BigDecimal getDistanciaKm() { return distanciaKm; }
+    public Integer getDuracionEstimadaMinutos() { return duracionEstimadaMinutos; }
+    public String getCategoriaVehiculo() { return categoriaVehiculo; }
+    public Long getMontoCalculado() { return montoCalculado; }
     public Long getVersion() { return version; }
     public OffsetDateTime getFechaCreacion() { return fechaCreacion; }
     public OffsetDateTime getFechaActualizacion() { return fechaActualizacion; }
@@ -107,6 +124,14 @@ public class Traslado {
     public void asignar(Long conductorId, Long vehiculoId) {
         this.conductorId = conductorId;
         this.vehiculoId = vehiculoId;
+    }
+
+    public void actualizarTarifa(BigDecimal distanciaKm, Integer duracionEstimadaMinutos,
+                                 String categoriaVehiculo, Long montoCalculado) {
+        this.distanciaKm = distanciaKm;
+        this.duracionEstimadaMinutos = duracionEstimadaMinutos;
+        this.categoriaVehiculo = categoriaVehiculo;
+        this.montoCalculado = montoCalculado;
     }
 
     public void cambiarRuta(Ubicacion origen, Ubicacion destino,

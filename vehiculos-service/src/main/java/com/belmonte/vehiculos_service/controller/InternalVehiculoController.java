@@ -26,9 +26,11 @@ public class InternalVehiculoController {
         authentication.requireValidSecret(secret);
         var vehiculo = vehiculos.findById(vehiculoId).orElseThrow(() ->
                 new ResponseStatusException(HttpStatus.NOT_FOUND, "Vehiculo no encontrado"));
+        String tipoVehiculo = vehiculo.getTipo() != null ? vehiculo.getTipo().getCodigo() : null;
         return new VehiculoInternoResponse(vehiculo.getId(), vehiculo.getActivo(),
-                vehiculo.getCapacidadPasajeros());
+                vehiculo.getCapacidadPasajeros(), tipoVehiculo);
     }
 
-    public record VehiculoInternoResponse(Long vehiculoId, boolean activo, int capacidadPasajeros) {}
+    public record VehiculoInternoResponse(Long vehiculoId, boolean activo, int capacidadPasajeros,
+                                          String tipoVehiculo) {}
 }
